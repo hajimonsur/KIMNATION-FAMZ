@@ -7,7 +7,11 @@ import { ChallengeSection } from './ChallengeSection';
 import { ChartsPreview } from './ChartsPreview';
 import { CrewPreview } from './CrewPreview';
 import { createClient } from '@/lib/supabase/server';
-import { DEFAULT_HOMEPAGE_CONTENT, mergeHomepageContent } from '@/lib/homepage-content';
+import {
+  DEFAULT_HOMEPAGE_CONTENT,
+  mergeHomepageContent,
+  type HomeSectionKey,
+} from '@/lib/homepage-content';
 
 export async function HomeSections() {
   let homepageContent = DEFAULT_HOMEPAGE_CONTENT;
@@ -26,16 +30,22 @@ export async function HomeSections() {
     // Keep the bundled homepage copy available if the CMS is temporarily unavailable.
   }
 
+  const sections: Record<HomeSectionKey, React.ReactNode> = {
+    hero: <Hero content={homepageContent} />,
+    intro: <IntroSection content={homepageContent} />,
+    community: <CommunityPreview />,
+    face: <FaceOfWeek />,
+    battle: <BattleSection />,
+    challenge: <ChallengeSection />,
+    charts: <ChartsPreview />,
+    crew: <CrewPreview />,
+  };
+
   return (
     <>
-      <Hero content={homepageContent} />
-      <IntroSection content={homepageContent} />
-      <CommunityPreview />
-      <FaceOfWeek />
-      <BattleSection />
-      <ChallengeSection />
-      <ChartsPreview />
-      <CrewPreview />
+      {homepageContent.sectionOrder.map((key) =>
+        homepageContent.sectionVisibility[key] ? <div key={key}>{sections[key]}</div> : null
+      )}
     </>
   );
 }

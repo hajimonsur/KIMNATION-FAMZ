@@ -20,9 +20,10 @@ const stats = [
 ] as const;
 
 export function AdminOverview() {
-  const [username, setUsername] = useState("Administrator");
+  const [username, setUsername] = useState("Loading...");
   const [greeting, setGreeting] = useState("Welcome");
   const [today, setToday] = useState("");
+  const [profileError, setProfileError] = useState("");
 
   useEffect(() => {
     let mounted = true;
@@ -56,27 +57,52 @@ export function AdminOverview() {
     const timer = window.setInterval(updateClock, 60000);
 
     async function loadAdminUsername() {
-      const supabase = createClient();
+      try {
+        const supabase = createClient();
 
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-      if (authError || !user) return;
+        if (authError) throw authError;
 
-      const { data: profile, error } = await supabase
-        .from("profiles")
-        .select("handle")
-        .eq("id", user.id)
-        .maybeSingle();
+        if (!user) {
+          if (mounted) {
+            setUsername("Guest");
+            setProfileError("No authenticated administrator session found.");
+          }
+          return;
+        }
 
-      if (!mounted) return;
+        const { data: profile, error } = await supabase
+          .from("profiles")
+          .select("handle")
+          .eq("id", user.id)
+          .maybeSingle();
 
-      if (!error && profile?.handle) {
-        setUsername(profile.handle);
-      } else {
-        setUsername(user.email?.split("@")[0] || "Administrator");
+        if (!mounted) return;
+
+        if (error) {
+          console.error("Admin profile loading error:", error);
+          setProfileError("Could not load your profile name.");
+        }
+
+        const displayName =
+          profile?.handle?.trim() ||
+          user.user_metadata?.full_name ||
+          user.user_metadata?.name ||
+          user.email?.split("@")[0] ||
+          "Admin";
+
+        setUsername(displayName);
+      } catch (error) {
+        console.error("Admin identity loading error:", error);
+
+        if (mounted) {
+          setUsername("Admin");
+          setProfileError("Unable to retrieve administrator details.");
+        }
       }
     }
 
@@ -102,6 +128,8 @@ export function AdminOverview() {
             Welcome to your Kimnation control room. Here's your movement at a
             glance.
           </p>
+
+          {profileError && <small role="status">{profileError}</small>}
         </div>
 
         <Link href="/admin/pages" className="primary-cta">

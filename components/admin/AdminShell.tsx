@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   FileText,
@@ -15,7 +16,9 @@ import {
   Settings,
   ArrowLeft,
   LogOut,
+  Loader2,
 } from "lucide-react";
+
 import { createClient } from "@/lib/supabase/client";
 import { BrandLogo } from "@/components/branding/BrandLogo";
 
@@ -34,22 +37,42 @@ const items = [
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const router = useRouter();
 
-  if (path === "/admin/login") return <>{children}</>;
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
+
+  if (path === "/admin/login") {
+    return <>{children}</>;
+  }
 
   async function signOut() {
-    const supabase = createClient();
+    if (signingOut) return;
 
-    const { error } = await supabase.auth.signOut();
+    setSigningOut(true);
+    setSignOutError("");
 
-    if (error) {
-      alert("Unable to sign out. Please try again.");
-      return;
+    try {
+      const supabase = createClient();
+
+      const { error } = await supabase.auth.signOut();
+
+      if (error) {
+        throw error;
+      }
+
+      // Force a fresh navigation after clearing the session.
+      window.location.assign("/admin/login");
+    } catch (error) {
+      console.error("CMS sign-out error:", error);
+
+      setSignOutError(
+        error instanceof Error
+          ? error.message
+          : "Unable to sign out. Please try again.",
+      );
+
+      setSigningOut(false);
     }
-
-    router.replace("/admin/login");
-    router.refresh();
   }
 
   return (
@@ -57,6 +80,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <aside className="admin-sidebar">
         <Link href="/" className="admin-brand">
           <BrandLogo className="brand-mark brand-logo-image" />
+
           <b>
             KIMNATION
             <br />
@@ -78,7 +102,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         ))}
 
         <div className="admin-side-bottom">
-          <span>●</span> Secure CMS workspace
+          <span>●</span>
+          Secure CMS workspace
         </div>
       </aside>
 
@@ -90,9 +115,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-4">
-            <button type="button" onClick={signOut} className="back-site">
-              <LogOut size={15} />
-              Sign out
+            <button
+              type="button"
+              onClick={signOut}
+              disabled={signingOut}
+              className="back-site"
+              aria-label="Sign out of Admin Studio"
+            >
+              {signingOut ? (
+                <Loader2 size={15} className="spin" />
+              ) : (
+                <LogOut size={15} />
+              )}
+
+              {signingOut ? "Signing out..." : "Sign out"}
             </button>
 
             <Link href="/" className="back-site">
@@ -101,6 +137,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
         </header>
+
+        {signOutError && (
+          <div
+            role="alert"
+            className="brand-feedback error"
+            style={{ margin: "15px 35px 0" }}
+          >
+            {signOutError}
+          </div>
+        )}
 
         {children}
       </div>
