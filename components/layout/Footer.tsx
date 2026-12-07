@@ -1,0 +1,2 @@
+import Link from 'next/link';
+export function Footer(){return <footer className="footer"><div><Link href="/" className="footer-logo">KIMNATION <span>FAMZ</span></Link><p>Where KWASU campus pulse meets Lagos street-hop energy.</p></div><div className="footer-links"><Link href="/community">Community</Link><Link href="/face-of-the-week">Face of the Week</Link><Link href="/crew-tour">Book the Crew</Link><Link href="/admin">Admin</Link></div><small>© {new Date().getFullYear()} Kimnation Famz. Demo concept — replace sample content before launch.</small></footer>}

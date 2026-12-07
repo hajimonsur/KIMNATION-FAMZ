@@ -1,0 +1,1 @@
+export function AnnouncementBar(){return <div className="announcement"><div className="ticker-track"><span>KWASU (MALETE) × LAGOS STREET DANCE COLLECTIVE</span><b>•</b><span>🎬 MEMBERS: REGISTER, BUILD YOUR WALL & SHOW YOUR MOVES</span><b>•</b><span>THE CULTURE MOVES WITH US</span></div></div>}

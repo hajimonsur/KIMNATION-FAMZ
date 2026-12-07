@@ -1,0 +1,2 @@
+import {SectionHeading} from '../ui/SectionHeading';import {ChapterFilter} from './ChapterFilter';
+export function IntroSection(){return <section className="intro-section wrap"><div><SectionHeading eyebrow="ONE FAMILY. TWO HUBS." title="ROOTED IN CAMPUS." accent="BUILT FOR THE STREETS." copy="From Malete to the mainland, Kimnation brings dancers together through movement, creativity and community."/><ChapterFilter/></div><div className="intro-stat"><strong>02</strong><span>ACTIVE CHAPTERS</span><p>One rhythm. Different cities. Same Famz energy.</p></div></section>}

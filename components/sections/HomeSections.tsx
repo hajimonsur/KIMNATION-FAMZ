@@ -1,0 +1,2 @@
+import {Hero} from './Hero';import {IntroSection} from './IntroSection';import {CommunityPreview} from './CommunityPreview';import {FaceOfWeek} from './FaceOfWeek';import {BattleSection} from './BattleSection';import {ChallengeSection} from './ChallengeSection';import {ChartsPreview} from './ChartsPreview';import {CrewPreview} from './CrewPreview';
+export function HomeSections(){return <><Hero/><IntroSection/><CommunityPreview/><FaceOfWeek/><BattleSection/><ChallengeSection/><ChartsPreview/><CrewPreview/></>}
