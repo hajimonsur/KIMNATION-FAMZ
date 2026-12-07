@@ -17,6 +17,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { BrandLogo } from "@/components/branding/BrandLogo";
 
 const items = [
   ["Overview", "/admin", LayoutDashboard],
@@ -28,7 +29,7 @@ const items = [
   ["Charts & Moves", "/admin/charts", Music2],
   ["Events & Tours", "/admin/events", CalendarDays],
   ["Media library", "/admin/media", Image],
-  ["Settings", "/admin/settings", Settings],
+  ["Settings & branding", "/admin/settings", Settings],
 ] as const;
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
@@ -55,7 +56,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     <div className="admin-layout">
       <aside className="admin-sidebar">
         <Link href="/" className="admin-brand">
-          <span className="brand-mark">KF</span>
+          <BrandLogo className="brand-mark brand-logo-image" />
           <b>
             KIMNATION
             <br />

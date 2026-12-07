@@ -1,2 +1,26 @@
-import {SectionHeading} from '../ui/SectionHeading';import {ChapterFilter} from './ChapterFilter';
-export function IntroSection(){return <section className="intro-section wrap"><div><SectionHeading eyebrow="ONE FAMILY. TWO HUBS." title="ROOTED IN CAMPUS." accent="BUILT FOR THE STREETS." copy="From Malete to the mainland, Kimnation brings dancers together through movement, creativity and community."/><ChapterFilter/></div><div className="intro-stat"><strong>02</strong><span>ACTIVE CHAPTERS</span><p>One rhythm. Different cities. Same Famz energy.</p></div></section>}
+import { SectionHeading } from '../ui/SectionHeading';
+import { ChapterFilter } from './ChapterFilter';
+import { DEFAULT_HOMEPAGE_CONTENT, type HomepageContent } from '@/lib/homepage-content';
+
+type IntroSectionProps = { content?: HomepageContent };
+
+export function IntroSection({ content = DEFAULT_HOMEPAGE_CONTENT }: IntroSectionProps) {
+  return (
+    <section className="intro-section wrap">
+      <div>
+        <SectionHeading
+          eyebrow={content.introEyebrow}
+          title={content.introTitle}
+          accent={content.introAccent}
+          copy={content.introDescription}
+        />
+        <ChapterFilter />
+      </div>
+      <div className="intro-stat">
+        <strong>{content.statNumber}</strong>
+        <span>{content.statLabel}</span>
+        <p>{content.statDescription}</p>
+      </div>
+    </section>
+  );
+}

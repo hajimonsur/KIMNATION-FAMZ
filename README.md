@@ -110,3 +110,18 @@ The current starter intentionally does not ship with credentials, admin bypasses
 ## Design reference
 
 Built from the user's supplied OBS recording and the screenshots extracted from it: the desktop header and neon ticker; oversized KIMNATION FAMZ hero; KWASU × Lagos hub selector; Community Feed; Face of the Week; Malete vs Lagos; challenge and Wall of Fame; Charts & Moves; Crew profiles and Campus & City Tour dates; floating Quick Book action.
+
+## Brand identity CMS (Phase 2)
+
+The CMS now includes **Settings & branding** at `/admin/settings`. An authorised admin/editor can upload a replacement Kimnation logo, preview it, add accessible alternative text, and publish it without changing source code.
+
+### One-time Supabase setup
+
+1. Open the Kimnation Supabase project and go to **SQL Editor**.
+2. Run `supabase/migrations/0004_brand_identity.sql` after migrations `0001`, `0002`, and `0003` have been applied.
+3. Confirm the `site-branding` Storage bucket exists. The migration creates it as a public-read bucket with staff-only upload/update/delete policies.
+4. Deploy the updated project. No new environment variables are required; it uses the existing `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+
+The existing bundled image at `public/images/kimnation-logo.png` remains the fallback. A custom logo is stored in Supabase Storage and its active URL is recorded in `public.site_settings` under the `brand_identity` key. The public header, footer and CMS sidebar read the active setting.
+
+Accepted formats: PNG, JPG/JPEG and WebP. Maximum upload size: 5MB. Old logo files are retained so a rollback can be done later.

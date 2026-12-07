@@ -1,91 +1,88 @@
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { NextResponse, type NextRequest } from "next/server";
 
-import { createServerClient, type CookieOptions } from '@supabase/ssr'
-import { NextResponse, type NextRequest } from 'next/server'
-
-const STAFF_ROLES = ['admin', 'editor', 'moderator']
+const STAFF_ROLES = ["admin", "editor", "moderator"];
 
 export async function middleware(request: NextRequest) {
-  let response = NextResponse.next({ request })
+  let response = NextResponse.next({ request });
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (!url || !key) return response
+  if (!url || !key) return response;
 
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll() {
-        return request.cookies.getAll()
+        return request.cookies.getAll();
       },
 
       setAll(
         cookiesToSet: {
-          name: string
-          value: string
-          options: CookieOptions
-        }[]
+          name: string;
+          value: string;
+          options: CookieOptions;
+        }[],
       ) {
         cookiesToSet.forEach(({ name, value }) => {
-          request.cookies.set(name, value)
-        })
+          request.cookies.set(name, value);
+        });
 
-        response = NextResponse.next({ request })
+        response = NextResponse.next({ request });
 
         cookiesToSet.forEach(({ name, value, options }) => {
-          response.cookies.set(name, value, options)
-        })
+          response.cookies.set(name, value, options);
+        });
       },
     },
-  })
+  });
 
-  const pathname = request.nextUrl.pathname
-  const isAdminLogin = pathname === '/admin/login'
+  const pathname = request.nextUrl.pathname;
+  const isAdminLogin = pathname === "/admin/login";
 
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await supabase.auth.getUser();
 
   if (isAdminLogin) {
     if (user) {
       const { data: profile } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .maybeSingle()
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
 
       if (profile && STAFF_ROLES.includes(profile.role)) {
-        return NextResponse.redirect(new URL('/admin', request.url))
+        return NextResponse.redirect(new URL("/admin", request.url));
       }
     }
 
-    return response
+    return response;
   }
 
-  if (pathname.startsWith('/admin')) {
+  if (pathname.startsWith("/admin")) {
     if (!user) {
-      return NextResponse.redirect(
-        new URL('/admin/login', request.url)
-      )
+      return NextResponse.redirect(new URL("/admin/login", request.url));
     }
 
     const { data: profile, error } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle()
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
 
     if (error || !profile || !STAFF_ROLES.includes(profile.role)) {
       return NextResponse.redirect(
-        new URL('/admin/login?error=not-authorised', request.url)
-      )
+        new URL("/admin/login?error=not-authorised", request.url),
+      );
     }
   }
 
-  return response
+  return response;
 }
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
-}
+};
