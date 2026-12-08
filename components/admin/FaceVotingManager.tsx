@@ -1,0 +1,369 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Loader2, Save, Trophy } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import type { CrewMember, FaceSettings } from "@/lib/crew";
+
+const defaults: FaceSettings = {
+  id: 1,
+  featured_member_id: null,
+  week_label: "WEEK 48 WINNER",
+  winner_badge: "🏆 WEEK 48 WINNER",
+  vote_count: 1420,
+  vote_label: "DEMO VOTES RECEIVED",
+  spotlight_label: "FAMZ SPOTLIGHT",
+  caption_label: "THIS WEEK'S FACE",
+  page_eyebrow: "WEEKLY ROTATION · COMMUNITY VOTE",
+  page_title: "FACE OF",
+  page_accent: "THE WEEK.",
+  page_description:
+    "One dancer. One spotlight. The Famz decides who owns the moment.",
+};
+
+export function FaceVotingManager() {
+  const supabase = createClient();
+
+  const [members, setMembers] = useState<CrewMember[]>([]);
+  const [settings, setSettings] = useState<FaceSettings>(defaults);
+  const [nomineeIds, setNomineeIds] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    async function load() {
+      setLoading(true);
+
+      const [crewResult, settingsResult, nomineesResult] = await Promise.all([
+        supabase
+          .from("crew_members")
+          .select("*")
+          .eq("is_active", true)
+          .order("display_order"),
+        supabase.from("face_of_week_settings").select("*").eq("id", 1).single(),
+        supabase
+          .from("face_of_week_nominees")
+          .select("member_id")
+          .eq("is_active", true),
+      ]);
+
+      if (crewResult.error) setError(crewResult.error.message);
+      else setMembers((crewResult.data ?? []) as CrewMember[]);
+
+      if (settingsResult.error) setError(settingsResult.error.message);
+      else if (settingsResult.data) {
+        setSettings(settingsResult.data as FaceSettings);
+      }
+
+      if (nomineesResult.error) setError(nomineesResult.error.message);
+      else {
+        setNomineeIds((nomineesResult.data ?? []).map((row) => row.member_id));
+      }
+
+      setLoading(false);
+    }
+
+    load();
+  }, []);
+
+  function update<K extends keyof FaceSettings>(
+    key: K,
+    value: FaceSettings[K],
+  ) {
+    setSettings((current) => ({ ...current, [key]: value }));
+    setNotice("");
+  }
+
+  function toggleNominee(id: string) {
+    setNomineeIds((current) =>
+      current.includes(id)
+        ? current.filter((item) => item !== id)
+        : [...current, id],
+    );
+    setNotice("");
+  }
+
+  async function save() {
+    setSaving(true);
+    setNotice("");
+    setError("");
+
+    try {
+      const { error: settingsError } = await supabase
+        .from("face_of_week_settings")
+        .upsert(
+          {
+            ...settings,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "id" },
+        );
+
+      if (settingsError) throw settingsError;
+
+      const { error: deleteError } = await supabase
+        .from("face_of_week_nominees")
+        .delete()
+        .neq("member_id", "00000000-0000-0000-0000-000000000000");
+
+      if (deleteError) throw deleteError;
+
+      if (nomineeIds.length) {
+        const { error: insertError } = await supabase
+          .from("face_of_week_nominees")
+          .insert(
+            nomineeIds.map((memberId, index) => ({
+              member_id: memberId,
+              display_order: index + 1,
+              is_active: true,
+            })),
+          );
+
+        if (insertError) throw insertError;
+      }
+
+      setNotice("Face of the Week and nominee settings saved successfully.");
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Could not save Face of the Week settings.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const featured = members.find(
+    (member) => member.id === settings.featured_member_id,
+  );
+
+  return (
+    <div className="admin-content">
+      <div className="admin-welcome">
+        <div>
+          <span className="eyebrow">COMMUNITY SPOTLIGHT</span>
+          <h1>Face of the Week</h1>
+          <p>
+            Select the featured dancer, manage nominees and edit the spotlight
+            information shown across the website.
+          </p>
+        </div>
+      </div>
+
+      {error && <p className="brand-feedback error">{error}</p>}
+      {notice && <p className="success-note">{notice}</p>}
+
+      {loading ? (
+        <p className="admin-disclaimer">
+          <Loader2 size={16} className="spin" /> Loading Face of the Week…
+        </p>
+      ) : (
+        <>
+          <section className="homepage-editor-card">
+            <div className="homepage-editor-card-heading">
+              <div>
+                <h2>Featured dancer</h2>
+                <p>
+                  Select an existing crew member. Their profile and photograph
+                  will be reused everywhere.
+                </p>
+              </div>
+            </div>
+
+            <label className="homepage-editor-field">
+              <span>Current Face of the Week</span>
+              <select
+                value={settings.featured_member_id ?? ""}
+                onChange={(e) =>
+                  update("featured_member_id", e.target.value || null)
+                }
+              >
+                <option value="">Select a dancer</option>
+                {members.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name} — {member.chapter}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {featured && (
+              <div style={{ marginTop: 18 }}>
+                <img
+                  src={featured.image_url}
+                  alt={featured.name}
+                  style={{
+                    width: 160,
+                    height: 190,
+                    objectFit: "cover",
+                    borderRadius: 12,
+                  }}
+                />
+                <h3>{featured.name}</h3>
+                <p>{featured.role}</p>
+              </div>
+            )}
+          </section>
+
+          <section className="homepage-editor-card">
+            <div className="homepage-editor-card-heading">
+              <div>
+                <h2>Winner and spotlight text</h2>
+                <p>All text displayed around the featured portrait.</p>
+              </div>
+            </div>
+
+            <div className="homepage-editor-fields">
+              <label className="homepage-editor-field">
+                <span>Week label</span>
+                <input
+                  value={settings.week_label}
+                  onChange={(e) => update("week_label", e.target.value)}
+                />
+              </label>
+
+              <label className="homepage-editor-field">
+                <span>Winner badge</span>
+                <input
+                  value={settings.winner_badge}
+                  onChange={(e) => update("winner_badge", e.target.value)}
+                />
+              </label>
+
+              <label className="homepage-editor-field">
+                <span>Displayed vote count</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={settings.vote_count}
+                  onChange={(e) => update("vote_count", Number(e.target.value))}
+                />
+              </label>
+
+              <label className="homepage-editor-field">
+                <span>Vote count label</span>
+                <input
+                  value={settings.vote_label}
+                  onChange={(e) => update("vote_label", e.target.value)}
+                />
+              </label>
+
+              <label className="homepage-editor-field">
+                <span>Portrait stamp</span>
+                <input
+                  value={settings.spotlight_label}
+                  onChange={(e) => update("spotlight_label", e.target.value)}
+                />
+              </label>
+
+              <label className="homepage-editor-field">
+                <span>Portrait caption</span>
+                <input
+                  value={settings.caption_label}
+                  onChange={(e) => update("caption_label", e.target.value)}
+                />
+              </label>
+            </div>
+          </section>
+
+          <section className="homepage-editor-card">
+            <div className="homepage-editor-card-heading">
+              <div>
+                <h2>Dedicated Face of the Week page</h2>
+                <p>Edit the heading and description on the voting page.</p>
+              </div>
+            </div>
+
+            <div className="homepage-editor-fields">
+              <label className="homepage-editor-field">
+                <span>Eyebrow</span>
+                <input
+                  value={settings.page_eyebrow}
+                  onChange={(e) => update("page_eyebrow", e.target.value)}
+                />
+              </label>
+
+              <label className="homepage-editor-field">
+                <span>Main heading</span>
+                <input
+                  value={settings.page_title}
+                  onChange={(e) => update("page_title", e.target.value)}
+                />
+              </label>
+
+              <label className="homepage-editor-field">
+                <span>Accent heading</span>
+                <input
+                  value={settings.page_accent}
+                  onChange={(e) => update("page_accent", e.target.value)}
+                />
+              </label>
+
+              <label className="homepage-editor-field">
+                <span>Page description</span>
+                <textarea
+                  rows={3}
+                  value={settings.page_description}
+                  onChange={(e) => update("page_description", e.target.value)}
+                />
+              </label>
+            </div>
+          </section>
+
+          <section className="homepage-editor-card">
+            <div className="homepage-editor-card-heading">
+              <div>
+                <h2>Next week's nominees</h2>
+                <p>
+                  Select the crew members visitors can choose from. The current
+                  featured dancer is excluded automatically.
+                </p>
+              </div>
+            </div>
+
+            <div className="homepage-section-manager">
+              {members
+                .filter((member) => member.id !== settings.featured_member_id)
+                .map((member) => (
+                  <label className="homepage-section-toggle" key={member.id}>
+                    <input
+                      type="checkbox"
+                      checked={nomineeIds.includes(member.id)}
+                      onChange={() => toggleNominee(member.id)}
+                    />
+                    <span>
+                      {member.name} — {member.chapter} · {member.role}
+                    </span>
+                  </label>
+                ))}
+            </div>
+          </section>
+
+          <div className="homepage-editor-actions">
+            <button
+              type="button"
+              className="primary-cta"
+              onClick={save}
+              disabled={saving || !settings.featured_member_id}
+            >
+              {saving ? (
+                <Loader2 size={16} className="spin" />
+              ) : (
+                <Save size={16} />
+              )}
+              Save Face of the Week
+            </button>
+          </div>
+
+          <p className="admin-disclaimer">
+            Vote counts are manually managed display figures. The current voting
+            interface remains a demo and does not collect production votes.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

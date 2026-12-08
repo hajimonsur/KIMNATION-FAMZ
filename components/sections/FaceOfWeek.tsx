@@ -1,2 +1,60 @@
-import Link from 'next/link';import {ArrowUpRight,Vote} from 'lucide-react';import {dancers} from '@/lib/data';import {SectionHeading} from '../ui/SectionHeading';
-export function FaceOfWeek(){const d=dancers[0];return <section className="face-section"><div className="wrap face-layout"><div><SectionHeading eyebrow="WEEKLY ROTATION · COMMUNITY VOTE" title="FACE OF" accent="THE WEEK." copy="One dancer. One spotlight. The Famz decides who owns the moment."/><div className="winner-tag">🏆 WEEK 48 WINNER · SAMPLE DATA</div><h3 className="face-name">{d.name}</h3><p className="muted">{d.role}</p><div className="vote-count"><b>1,420</b><span>DEMO VOTES RECEIVED</span></div><Link href="/face-of-the-week" className="primary-cta">Meet the nominees <ArrowUpRight size={17}/></Link></div><div className="face-portrait" style={{backgroundImage:`linear-gradient(0deg,#090909 0%,transparent 65%),url(${d.image})`}}><span className="portrait-stamp">FAMZ<br/>SPOTLIGHT</span><div className="portrait-caption"><small>THIS WEEK'S FACE</small><strong>ZAINAB “VIBEQUEEN”</strong></div></div><div className="next-vote"><Vote size={22}/><b>Vote next week's face</b><span>Voting opens every Monday</span><Link href="/face-of-the-week">See how it works →</Link></div></div></section>}
+import Link from "next/link";
+import { ArrowUpRight, Vote } from "lucide-react";
+import { SectionHeading } from "../ui/SectionHeading";
+import { getFeaturedDancer } from "@/lib/crew";
+
+export async function FaceOfWeek() {
+  const { featured, settings } = await getFeaturedDancer();
+
+  if (!featured) return null;
+
+  return (
+    <section className="face-section">
+      <div className="wrap face-layout">
+        <div>
+          <SectionHeading
+            eyebrow={settings.page_eyebrow}
+            title={settings.page_title}
+            accent={settings.page_accent}
+            copy={settings.page_description}
+          />
+
+          <div className="winner-tag">{settings.winner_badge}</div>
+
+          <h3 className="face-name">{featured.name}</h3>
+          <p className="muted">{featured.role}</p>
+
+          <div className="vote-count">
+            <b>{settings.vote_count.toLocaleString()}</b>
+            <span>{settings.vote_label}</span>
+          </div>
+
+          <Link href="/face-of-the-week" className="primary-cta">
+            Meet the nominees <ArrowUpRight size={17} />
+          </Link>
+        </div>
+
+        <div
+          className="face-portrait"
+          style={{
+            backgroundImage: `linear-gradient(0deg,#090909 0%,transparent 65%),url("${featured.image_url}")`,
+          }}
+        >
+          <span className="portrait-stamp">{settings.spotlight_label}</span>
+
+          <div className="portrait-caption">
+            <small>{settings.caption_label}</small>
+            <strong>{featured.name}</strong>
+          </div>
+        </div>
+
+        <div className="next-vote">
+          <Vote size={22} />
+          <b>Vote next week&apos;s face</b>
+          <span>Voting opens every Monday</span>
+          <Link href="/face-of-the-week">See how it works →</Link>
+        </div>
+      </div>
+    </section>
+  );
+}
