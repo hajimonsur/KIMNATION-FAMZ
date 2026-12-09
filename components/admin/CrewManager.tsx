@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Save, Trash2, Upload, Loader2, Pencil, X } from "lucide-react";
+import { Plus, Save, Trash2, Loader2, Pencil, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { CrewMember } from "@/lib/crew";
 
@@ -22,9 +22,12 @@ export function CrewManager() {
   const [members, setMembers] = useState<CrewMember[]>([]);
   const [form, setForm] = useState<CrewForm>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -54,16 +57,20 @@ export function CrewManager() {
 
   function startNew() {
     setEditingId(null);
+
     setForm({
       ...EMPTY_FORM,
       display_order: members.length + 1,
     });
+
+    setFormOpen(true);
     setNotice("");
     setError("");
   }
 
   function startEdit(member: CrewMember) {
     setEditingId(member.id);
+
     setForm({
       name: member.name,
       role: member.role,
@@ -74,7 +81,16 @@ export function CrewManager() {
       show_on_homepage: member.show_on_homepage,
       display_order: member.display_order,
     });
+
+    setFormOpen(true);
     setNotice("");
+    setError("");
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    setEditingId(null);
+    setForm(EMPTY_FORM);
     setError("");
   }
 
@@ -93,6 +109,7 @@ export function CrewManager() {
 
     setUploading(true);
     setError("");
+    setNotice("");
 
     try {
       const { data: authData } = await supabase.auth.getUser();
@@ -138,6 +155,7 @@ export function CrewManager() {
 
   async function saveMember(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     setSaving(true);
     setError("");
     setNotice("");
@@ -169,8 +187,10 @@ export function CrewManager() {
           : "Crew member added successfully.",
       );
 
+      setFormOpen(false);
       setEditingId(null);
       setForm(EMPTY_FORM);
+
       await loadMembers();
     } catch (saveError) {
       setError(
@@ -185,6 +205,9 @@ export function CrewManager() {
 
   async function deactivateMember(member: CrewMember) {
     if (!window.confirm(`Deactivate ${member.name}?`)) return;
+
+    setError("");
+    setNotice("");
 
     const { error } = await supabase
       .from("crew_members")
@@ -209,7 +232,10 @@ export function CrewManager() {
   ) {
     const { error } = await supabase
       .from("crew_members")
-      .update({ show_on_homepage: visible })
+      .update({
+        show_on_homepage: visible,
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", member.id);
 
     if (error) {
@@ -217,6 +243,7 @@ export function CrewManager() {
       return;
     }
 
+    setNotice("Homepage visibility updated.");
     await loadMembers();
   }
 
@@ -225,37 +252,41 @@ export function CrewManager() {
       <div className="admin-welcome">
         <div>
           <span className="eyebrow">CREW &amp; PROFILE MANAGEMENT</span>
+
           <h1>Members</h1>
+
           <p>
             Manage dancer profiles, portraits, chapters and homepage visibility.
           </p>
         </div>
 
-        <button className="primary-cta" onClick={startNew}>
-          <Plus size={16} /> Add crew member
+        <button type="button" className="primary-cta" onClick={startNew}>
+          <Plus size={16} />
+          Add crew member
         </button>
       </div>
 
       {notice && <p className="success-note">{notice}</p>}
+
       {error && <p className="brand-feedback error">{error}</p>}
 
-      {(editingId !== null || form.name !== "") && (
+      {formOpen && (
         <section className="homepage-editor-card">
           <div className="homepage-editor-card-heading">
             <div>
               <h2>{editingId ? "Edit crew member" : "New crew member"}</h2>
+
               <p>All profile details are shared across the public website.</p>
             </div>
 
             <button
               type="button"
               className="brand-reset-button"
-              onClick={() => {
-                setEditingId(null);
-                setForm(EMPTY_FORM);
-              }}
+              onClick={closeForm}
+              disabled={saving || uploading}
             >
-              <X size={16} /> Close
+              <X size={16} />
+              Close
             </button>
           </div>
 
@@ -263,27 +294,43 @@ export function CrewManager() {
             <div className="homepage-editor-fields">
               <label className="homepage-editor-field">
                 <span>Full name / nickname</span>
+
                 <input
                   required
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      name: event.target.value,
+                    })
+                  }
                 />
               </label>
 
               <label className="homepage-editor-field">
                 <span>Role / dance style</span>
+
                 <input
                   value={form.role}
-                  onChange={(e) => setForm({ ...form, role: e.target.value })}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      role: event.target.value,
+                    })
+                  }
                 />
               </label>
 
               <label className="homepage-editor-field">
                 <span>Chapter</span>
+
                 <select
                   value={form.chapter}
-                  onChange={(e) =>
-                    setForm({ ...form, chapter: e.target.value })
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      chapter: event.target.value,
+                    })
                   }
                 >
                   <option value="KWASU">KWASU</option>
@@ -293,22 +340,29 @@ export function CrewManager() {
 
               <label className="homepage-editor-field">
                 <span>Crew tag</span>
+
                 <input
                   value={form.tag}
-                  onChange={(e) => setForm({ ...form, tag: e.target.value })}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      tag: event.target.value,
+                    })
+                  }
                 />
               </label>
 
               <label className="homepage-editor-field">
                 <span>Display order</span>
+
                 <input
                   type="number"
                   min="0"
                   value={form.display_order}
-                  onChange={(e) =>
+                  onChange={(event) =>
                     setForm({
                       ...form,
-                      display_order: Number(e.target.value),
+                      display_order: Number(event.target.value),
                     })
                   }
                 />
@@ -316,18 +370,20 @@ export function CrewManager() {
 
               <label className="homepage-editor-field">
                 <span>Portrait image</span>
+
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   disabled={uploading}
-                  onChange={(e) => uploadPortrait(e.target.files?.[0])}
+                  onChange={(event) => uploadPortrait(event.target.files?.[0])}
                 />
               </label>
             </div>
 
             {uploading && (
               <p className="admin-disclaimer">
-                <Loader2 size={15} className="spin" /> Uploading portrait…
+                <Loader2 size={15} className="spin" />
+                Uploading portrait…
               </p>
             )}
 
@@ -350,13 +406,14 @@ export function CrewManager() {
                 <input
                   type="checkbox"
                   checked={form.show_on_homepage}
-                  onChange={(e) =>
+                  onChange={(event) =>
                     setForm({
                       ...form,
-                      show_on_homepage: e.target.checked,
+                      show_on_homepage: event.target.checked,
                     })
                   }
                 />
+
                 <span>Show in homepage Crew &amp; Tour</span>
               </label>
             </div>
@@ -383,13 +440,19 @@ export function CrewManager() {
         <div className="homepage-editor-card-heading">
           <div>
             <h2>Crew directory</h2>
+
             <p>{members.length} crew profiles in the database.</p>
           </div>
         </div>
 
         {loading ? (
           <p className="admin-disclaimer">
-            <Loader2 size={16} className="spin" /> Loading members…
+            <Loader2 size={16} className="spin" />
+            Loading members…
+          </p>
+        ) : members.length === 0 ? (
+          <p className="admin-disclaimer">
+            No crew profiles found. Add your first crew member.
           </p>
         ) : (
           <div className="admin-records">
@@ -408,6 +471,7 @@ export function CrewManager() {
 
                 <div style={{ flex: 1 }}>
                   <b>{member.name}</b>
+
                   <small>
                     {member.chapter} · {member.role} · {member.tag}
                   </small>
@@ -416,10 +480,11 @@ export function CrewManager() {
                     <input
                       type="checkbox"
                       checked={member.show_on_homepage}
-                      onChange={(e) =>
-                        changeHomepageVisibility(member, e.target.checked)
+                      onChange={(event) =>
+                        changeHomepageVisibility(member, event.target.checked)
                       }
                     />
+
                     <span>Show on homepage</span>
                   </label>
                 </div>

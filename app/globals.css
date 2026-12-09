@@ -2760,3 +2760,180 @@ button:disabled {
     background-position: center 15%;
   }
 }
+
+
+/* =========================================================
+   Kimnation crew layout refinements
+   Homepage: 3 cards on larger screens, 4 cards on mobile.
+   Crew & Tour: compact portrait cards with responsive columns.
+   ========================================================= */
+
+.crew-section .crew-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.crew-section .crew-card {
+  min-width: 0;
+}
+
+.crew-section .crew-photo {
+  height: 220px;
+}
+
+.crew-page .crew-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.crew-page .crew-card {
+  min-width: 0;
+}
+
+.crew-page .crew-photo,
+.crew-page .crew-photo.tall {
+  height: 250px;
+  background-position: center 18%;
+}
+
+@media (max-width: 1100px) {
+  .crew-page .crew-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .crew-page .crew-photo,
+  .crew-page .crew-photo.tall {
+    height: 225px;
+  }
+}
+
+@media (max-width: 760px) {
+  .crew-section .crew-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .crew-section .crew-card {
+    padding: 7px;
+  }
+
+  .crew-section .crew-photo {
+    height: 155px;
+    background-position: center 16%;
+  }
+
+  .crew-section .crew-card h3 {
+    font-size: 14px;
+    margin: 10px 5px 3px;
+  }
+
+  .crew-section .crew-card p {
+    margin: 0 5px 6px;
+    line-height: 1.45;
+  }
+
+  .crew-section .crew-card > small {
+    margin: 0 5px 8px;
+    font-size: 9px;
+  }
+
+  .crew-page .crew-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .crew-page .crew-card {
+    padding: 7px;
+  }
+
+  .crew-page .crew-photo,
+  .crew-page .crew-photo.tall {
+    height: 185px;
+    background-position: center 15%;
+  }
+
+  .crew-page .crew-card h3 {
+    font-size: 14px;
+    margin: 10px 5px 3px;
+  }
+
+  .crew-page .crew-card p {
+    margin: 0 5px 6px;
+    line-height: 1.45;
+  }
+
+  .crew-page .crew-card > small {
+    margin: 0 5px 8px;
+    font-size: 9px;
+  }
+}
+
+@media (max-width: 360px) {
+  .crew-section .crew-photo {
+    height: 135px;
+  }
+
+  .crew-page .crew-photo,
+  .crew-page .crew-photo.tall {
+    height: 160px;
+  }
+}
+
+
+
+/* Kimnation footer social icons */
+footer.footer .footer-brand .footer-socials {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+  width: 100% !important;
+  margin-top: 20px !important;
+}
+
+footer.footer .footer-brand .footer-socials a {
+  display: inline-flex !important;
+  flex: 0 0 44px !important;
+  width: 44px !important;
+  height: 44px !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 50% !important;
+  text-decoration: none !important;
+  transition: transform 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+footer.footer .footer-brand .footer-socials a.instagram {
+  color: #fff !important;
+  background: linear-gradient(
+    45deg,
+    #feda75,
+    #fa7e1e,
+    #d62976,
+    #962fbf,
+    #4f5bd5
+  ) !important;
+}
+
+footer.footer .footer-brand .footer-socials a.tiktok {
+  color: #fff !important;
+  background: #080808 !important;
+  border: 1px solid #333 !important;
+  filter: drop-shadow(2px 0 #25f4ee) drop-shadow(-2px 0 #fe2c55);
+}
+
+footer.footer .footer-brand .footer-socials a:hover {
+  transform: translateY(-3px) !important;
+  box-shadow: 0 5px 18px rgba(198, 255, 0, 0.2) !important;
+}
+
+footer.footer .footer-brand .footer-socials svg {
+  display: block !important;
+  width: 21px !important;
+  height: 21px !important;
+  flex-shrink: 0 !important;
+}
