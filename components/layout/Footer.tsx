@@ -29,30 +29,10 @@ export function Footer() {
 
         <p>Where KWASU campus pulse meets Lagos street-hop energy.</p>
 
-        {/* <div className="footer-socials">
-          <a
-            href="https://www.instagram.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Instagram"
-          >
-            <Instagram size={21} strokeWidth={2} />
-          </a>
-
-          <a
-            href="https://www.tiktok.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="TikTok"
-          >
-            <TikTokIcon />
-          </a>
-        </div> */}
-
         <div className="footer-socials">
           <a
             className="instagram"
-            href="https://www.instagram.com/"
+            href="https://www.instagram.com/kimnation.famz?fqnt=MXRkeHBoNDJkN2hiMg=="
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Instagram"
@@ -62,7 +42,7 @@ export function Footer() {
 
           <a
             className="tiktok"
-            href="https://www.tiktok.com/"
+            href="https://www.tiktok.com/@kimnationfamz?_r=1&_t=ZS-9C567N2IOc2"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="TikTok"

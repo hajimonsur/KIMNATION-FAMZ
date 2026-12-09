@@ -3,8 +3,10 @@
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Search, Plus, MoreHorizontal, CheckCircle2 } from "lucide-react";
+
 import { CrewManager } from "@/components/admin/CrewManager";
 import { FaceVotingManager } from "@/components/admin/FaceVotingManager";
+import { CommunityManager } from "@/components/admin/CommunityManager";
 
 const content: Record<string, { title: string; desc: string; rows: string[] }> =
   {
@@ -18,20 +20,19 @@ const content: Record<string, { title: string; desc: string; rows: string[] }> =
         "Booking information",
       ],
     },
+
     members: {
       title: "Members",
       desc: "Manage dancer profiles and chapter assignments.",
       rows: [],
     },
+
     community: {
       title: "Community moderation",
-      desc: "Review member posts and submitted dance clips.",
-      rows: [
-        "Malete weekend rehearsal clip",
-        "Lagos street bounce challenge",
-        "New member introduction",
-      ],
+      desc: "Review member registrations and submitted posts.",
+      rows: [],
     },
+
     competitions: {
       title: "Competitions",
       desc: "Set up chapter battles, challenges and competition status.",
@@ -41,11 +42,13 @@ const content: Record<string, { title: string; desc: string; rows: string[] }> =
         "#KimnationMaleteStep · Open",
       ],
     },
+
     voting: {
       title: "Voting management",
       desc: "Manage Face of the Week, nominees and displayed results.",
       rows: [],
     },
+
     charts: {
       title: "Charts & Moves",
       desc: "Manage featured tracks, tutorials and choreography notes.",
@@ -55,6 +58,7 @@ const content: Record<string, { title: string; desc: string; rows: string[] }> =
         "Campus Energy Switch",
       ],
     },
+
     events: {
       title: "Events & Tours",
       desc: "Publish upcoming campus and city appearances.",
@@ -64,6 +68,7 @@ const content: Record<string, { title: string; desc: string; rows: string[] }> =
         "Kimnation End-of-Year Cypher",
       ],
     },
+
     media: {
       title: "Media library",
       desc: "Organise approved images, clips, posters and thumbnails.",
@@ -73,6 +78,7 @@ const content: Record<string, { title: string; desc: string; rows: string[] }> =
         "Malete vs Lagos poster · Image",
       ],
     },
+
     settings: {
       title: "Site settings",
       desc: "Manage brand details, chapter labels and administrator preferences.",
@@ -86,12 +92,17 @@ const content: Record<string, { title: string; desc: string; rows: string[] }> =
 
 export default function AdminSection() {
   const { section } = useParams<{ section: string }>();
+
   const data = content[section] || content.pages;
+
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState(false);
 
   if (section === "members") return <CrewManager />;
+
   if (section === "voting") return <FaceVotingManager />;
+
+  if (section === "community") return <CommunityManager />;
 
   return (
     <div className="admin-content">
@@ -102,8 +113,13 @@ export default function AdminSection() {
           <p>{data.desc}</p>
         </div>
 
-        <button className="primary-cta" onClick={() => setNotice(true)}>
-          <Plus size={16} /> Add new
+        <button
+          type="button"
+          className="primary-cta"
+          onClick={() => setNotice(true)}
+        >
+          <Plus size={16} />
+          Add new
         </button>
       </div>
 
@@ -117,12 +133,14 @@ export default function AdminSection() {
       <div className="admin-table-tools">
         <label>
           <Search size={16} />
+
           <input
             placeholder="Search records"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(event) => setQuery(event.target.value)}
           />
         </label>
+
         <span>{data.rows.length} SAMPLE RECORDS</span>
       </div>
 
@@ -132,14 +150,17 @@ export default function AdminSection() {
           .map((record, index) => (
             <div className="admin-record" key={record}>
               <span className="record-index">0{index + 1}</span>
+
               <div>
                 <b>{record}</b>
                 <small>Content record · Demo</small>
               </div>
+
               <span className="record-status">
                 {index === 0 ? "Published" : "Draft / review"}
               </span>
-              <button aria-label="More actions">
+
+              <button type="button" aria-label="More actions">
                 <MoreHorizontal size={18} />
               </button>
             </div>

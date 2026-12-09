@@ -1,10 +1,16 @@
-import { SectionHeading } from '../ui/SectionHeading';
-import { ChapterFilter } from './ChapterFilter';
-import { DEFAULT_HOMEPAGE_CONTENT, type HomepageContent } from '@/lib/homepage-content';
+import { SectionHeading } from "../ui/SectionHeading";
+import {
+  DEFAULT_HOMEPAGE_CONTENT,
+  type HomepageContent,
+} from "@/lib/homepage-content";
 
-type IntroSectionProps = { content?: HomepageContent };
+type IntroSectionProps = {
+  content?: HomepageContent;
+};
 
-export function IntroSection({ content = DEFAULT_HOMEPAGE_CONTENT }: IntroSectionProps) {
+export function IntroSection({
+  content = DEFAULT_HOMEPAGE_CONTENT,
+}: IntroSectionProps) {
   return (
     <section className="intro-section wrap">
       <div>
@@ -14,8 +20,8 @@ export function IntroSection({ content = DEFAULT_HOMEPAGE_CONTENT }: IntroSectio
           accent={content.introAccent}
           copy={content.introDescription}
         />
-        <ChapterFilter />
       </div>
+
       <div className="intro-stat">
         <strong>{content.statNumber}</strong>
         <span>{content.statLabel}</span>

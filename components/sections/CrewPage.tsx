@@ -1,16 +1,164 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  CalendarDays,
   MapPin,
   ArrowUpRight,
   CheckCircle2,
   Loader2,
+  Users,
+  CircleDot,
 } from "lucide-react";
 import { events } from "@/lib/data";
 import { PageIntro } from "@/components/ui/PageIntro";
 import { createClient } from "@/lib/supabase/client";
+
+const crewStyles = `
+  .crew-directory-heading {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 32px;
+  }
+
+  .crew-directory-heading h2 {
+    margin: 12px 0;
+    font-size: clamp(30px, 4vw, 48px);
+    font-weight: 900;
+    line-height: 1.05;
+  }
+
+  .crew-directory-heading h2 em {
+    color: #c6ff00;
+    font-style: normal;
+  }
+
+  .crew-directory-heading p {
+    color: #999;
+    max-width: 520px;
+    line-height: 1.7;
+    margin-top: 10px;
+  }
+
+  .crew-total {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+    color: #c6ff00;
+    flex-shrink: 0;
+  }
+
+  .crew-total strong {
+    font-size: 42px;
+    line-height: 1;
+  }
+
+  .crew-total span {
+    color: #999;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+  }
+
+  .crew-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 32px;
+  }
+
+  .crew-filters button {
+    min-height: 48px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 0 20px;
+    border: 1px solid #353535;
+    border-radius: 999px;
+    background: #171717;
+    color: #aaa;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease,
+      border-color 0.2s ease;
+  }
+
+  .crew-filters button span {
+    min-width: 23px;
+    height: 23px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+    font-size: 11px;
+  }
+
+  .crew-filters button:hover {
+    border-color: #c6ff00;
+    color: #fff;
+  }
+
+  .crew-filters button.active {
+    background: #c6ff00;
+    border-color: #c6ff00;
+    color: #101010;
+  }
+
+  .crew-filters button.active span {
+    background: rgba(0, 0, 0, 0.12);
+  }
+
+  .crew-results-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 18px;
+    color: #aaa;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.3px;
+  }
+
+  .crew-results-label small {
+    color: #777;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+
+  @media (max-width: 600px) {
+    .crew-directory-heading {
+      align-items: flex-start;
+    }
+
+    .crew-total strong {
+      font-size: 32px;
+    }
+
+    .crew-filters {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 9px;
+    }
+
+    .crew-filters button {
+      width: 100%;
+      justify-content: flex-start;
+    }
+
+    .crew-filters button span {
+      margin-left: auto;
+    }
+  }
+`;
 
 type CrewMember = {
   id: string;
@@ -24,11 +172,26 @@ type CrewMember = {
   display_order: number;
 };
 
+type ChapterFilter = "all" | "kwasu" | "lagos";
+
+function belongsToChapter(chapter: string, filter: ChapterFilter) {
+  if (filter === "all") return true;
+
+  const value = chapter.toLowerCase();
+
+  if (filter === "kwasu") {
+    return value.includes("kwasu") || value.includes("malete");
+  }
+
+  return value.includes("lagos");
+}
+
 export function CrewPage() {
   const [sent, setSent] = useState(false);
   const [members, setMembers] = useState<CrewMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [chapterFilter, setChapterFilter] = useState<ChapterFilter>("all");
 
   useEffect(() => {
     let active = true;
@@ -68,8 +231,26 @@ export function CrewPage() {
     };
   }, []);
 
+  const filteredMembers = useMemo(
+    () =>
+      members.filter((member) =>
+        belongsToChapter(member.chapter, chapterFilter),
+      ),
+    [members, chapterFilter],
+  );
+
+  const kwasuCount = members.filter((member) =>
+    belongsToChapter(member.chapter, "kwasu"),
+  ).length;
+
+  const lagosCount = members.filter((member) =>
+    belongsToChapter(member.chapter, "lagos"),
+  ).length;
+
   return (
     <>
+      <style jsx>{crewStyles}</style>
+
       <PageIntro
         eyebrow="AVAILABLE FOR THE CULTURE"
         title="CREW &"
@@ -78,6 +259,77 @@ export function CrewPage() {
       />
 
       <section className="wrap crew-page">
+        <div className="crew-directory-heading">
+          <div>
+            <span className="eyebrow">ONE FAMILY. TWO HUBS.</span>
+
+            <h2>
+              EXPLORE THE <em>CREW.</em>
+            </h2>
+
+            <p>
+              Discover the dancers representing Kimnation across Malete and
+              Lagos.
+            </p>
+          </div>
+
+          <div className="crew-total">
+            <Users size={20} />
+            <strong>{members.length.toString().padStart(2, "0")}</strong>
+            <span>ACTIVE CREW</span>
+          </div>
+        </div>
+
+        <div className="crew-filters" aria-label="Filter crew by chapter">
+          <button
+            type="button"
+            className={chapterFilter === "all" ? "active" : ""}
+            onClick={() => setChapterFilter("all")}
+            aria-pressed={chapterFilter === "all"}
+          >
+            <CircleDot size={15} />
+            All Hubs
+            <span>{members.length}</span>
+          </button>
+
+          <button
+            type="button"
+            className={chapterFilter === "kwasu" ? "active" : ""}
+            onClick={() => setChapterFilter("kwasu")}
+            aria-pressed={chapterFilter === "kwasu"}
+          >
+            <CircleDot size={15} />
+            KWASU Chapter (Malete)
+            <span>{kwasuCount}</span>
+          </button>
+
+          <button
+            type="button"
+            className={chapterFilter === "lagos" ? "active" : ""}
+            onClick={() => setChapterFilter("lagos")}
+            aria-pressed={chapterFilter === "lagos"}
+          >
+            <CircleDot size={15} />
+            Lagos Chapter
+            <span>{lagosCount}</span>
+          </button>
+        </div>
+
+        <div className="crew-results-label">
+          <span>
+            {chapterFilter === "all"
+              ? "ALL CREW MEMBERS"
+              : chapterFilter === "kwasu"
+                ? "KWASU CHAPTER · MALETE"
+                : "LAGOS CHAPTER"}
+          </span>
+
+          <small>
+            {filteredMembers.length}{" "}
+            {filteredMembers.length === 1 ? "member" : "members"}
+          </small>
+        </div>
+
         <div className="crew-grid">
           {loading ? (
             <div className="admin-disclaimer">
@@ -88,12 +340,14 @@ export function CrewPage() {
             <p className="admin-disclaimer">
               Unable to load crew profiles: {loadError}
             </p>
-          ) : members.length === 0 ? (
+          ) : filteredMembers.length === 0 ? (
             <p className="admin-disclaimer">
-              No active crew members are currently available.
+              {members.length === 0
+                ? "No active crew members are currently available."
+                : "No active members found in this chapter yet."}
             </p>
           ) : (
-            members.map((member) => (
+            filteredMembers.map((member) => (
               <article className="crew-card" key={member.id}>
                 <div
                   className="crew-photo tall"
