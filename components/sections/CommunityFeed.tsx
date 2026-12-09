@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Heart, MessageCircle, Send, Loader2, LogIn } from "lucide-react";
+import {
+  Heart, MessageCircle, Send, Loader2, LogIn, MoreHorizontal,
+  Copy, X, RefreshCw,
+} from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PageIntro } from "@/components/ui/PageIntro";
 
@@ -23,15 +26,21 @@ type CommunityPost = {
   created_at: string;
 };
 
+type CommunityComment = {
+  id: string;
+  post_id: string;
+  author_id: string;
+  author_name: string;
+  content: string;
+  created_at: string;
+};
+
 function formatPostTime(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Recently";
   return new Intl.DateTimeFormat("en-NG", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
+    day: "numeric", month: "short", year: "numeric",
+    hour: "numeric", minute: "2-digit",
   }).format(date);
 }
 
@@ -46,70 +55,85 @@ export function CommunityFeed() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [liked, setLiked] = useState<string[]>([]);
+  const [likeCounts, setLikeCounts] = useState<Record<string, number>>({});
+  const [activeComments, setActiveComments] = useState<string | null>(null);
+  const [comments, setComments] = useState<Record<string, CommunityComment[]>>({});
+  const [commentDraft, setCommentDraft] = useState("");
+  const [commentLoading, setCommentLoading] = useState(false);
+  const [commentSending, setCommentSending] = useState(false);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   const loadFeed = useCallback(async () => {
     setLoading(true);
     setError("");
-
     try {
       const [authResult, postsResult] = await Promise.all([
         supabase.auth.getUser(),
-        supabase
-          .from("community_posts")
+        supabase.from("community_posts")
           .select("id, author_id, author_name, chapter, content, media_url, media_type, status, created_at")
           .eq("status", "published")
           .order("created_at", { ascending: false }),
       ]);
-
       if (authResult.error) throw authResult.error;
       if (postsResult.error) throw postsResult.error;
 
       const user = authResult.data.user;
       setUserId(user?.id ?? null);
-
       if (user) {
         const { data: member, error: memberError } = await supabase
           .from("community_members")
           .select("display_name, chapter, status")
           .eq("user_id", user.id)
           .maybeSingle();
-
         if (memberError) throw memberError;
         setMembership((member as Membership | null) ?? null);
       } else {
         setMembership(null);
       }
 
-      setItems((postsResult.data ?? []) as CommunityPost[]);
+      const posts = (postsResult.data ?? []) as CommunityPost[];
+      setItems(posts);
+
+      if (posts.length) {
+        const ids = posts.map((post) => post.id);
+        const { data: likeRows, error: likesError } = await supabase
+          .from("community_likes").select("post_id, user_id").in("post_id", ids);
+        if (likesError) throw likesError;
+
+        const counts: Record<string, number> = {};
+        const mine: string[] = [];
+        (likeRows ?? []).forEach((row: { post_id: string; user_id: string }) => {
+          counts[row.post_id] = (counts[row.post_id] ?? 0) + 1;
+          if (user && row.user_id === user.id) mine.push(row.post_id);
+        });
+        setLikeCounts(counts);
+        setLiked(mine);
+      } else {
+        setLikeCounts({});
+        setLiked([]);
+      }
     } catch (err) {
       console.error("Community feed loading error:", err);
-      setError(
-        err && typeof err === "object" && "message" in err
-          ? String(err.message)
-          : "The community feed could not be loaded. Please try again.",
-      );
+      setError(err && typeof err === "object" && "message" in err
+        ? String(err.message)
+        : "The community feed could not be loaded. Please try again.");
     } finally {
       setLoading(false);
     }
   }, [supabase]);
 
-  useEffect(() => {
-    void loadFeed();
-  }, [loadFeed]);
+  useEffect(() => { void loadFeed(); }, [loadFeed]);
 
   async function publish() {
     const content = draft.trim();
     if (!content || posting) return;
-
     if (!userId || membership?.status !== "active") {
       setError("You need an approved, active community membership to post.");
       return;
     }
-
     setPosting(true);
     setError("");
     setNotice("");
-
     try {
       const { error: insertError } = await supabase.from("community_posts").insert({
         author_id: userId,
@@ -118,112 +142,192 @@ export function CommunityFeed() {
         content,
         status: "pending",
       });
-
       if (insertError) throw insertError;
-
       setDraft("");
       setNotice("Your update has been submitted. It will appear in the feed after admin approval.");
     } catch (err) {
       console.error("Community post submission error:", err);
-      setError(
-        err && typeof err === "object" && "message" in err
-          ? String(err.message)
-          : "Your post could not be submitted. Please try again.",
-      );
+      setError(err && typeof err === "object" && "message" in err
+        ? String(err.message)
+        : "Your post could not be submitted. Please try again.");
     } finally {
       setPosting(false);
     }
   }
 
-  function toggleLike(postId: string) {
-    setLiked((current) =>
-      current.includes(postId)
-        ? current.filter((id) => id !== postId)
-        : [...current, postId],
-    );
+  async function toggleLike(postId: string) {
+    if (!userId) {
+      setError("Sign in with an active community account to hype a post.");
+      return;
+    }
+    if (membership?.status !== "active") {
+      setError("Only active community members can hype posts.");
+      return;
+    }
+    const alreadyLiked = liked.includes(postId);
+    setLiked((current) => alreadyLiked ? current.filter((id) => id !== postId) : [...current, postId]);
+    setLikeCounts((current) => ({
+      ...current,
+      [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? -1 : 1)),
+    }));
+    const result = alreadyLiked
+      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", userId)
+      : await supabase.from("community_likes").insert({ post_id: postId, user_id: userId });
+    if (result.error) {
+      setLiked((current) => alreadyLiked ? [...current, postId] : current.filter((id) => id !== postId));
+      setLikeCounts((current) => ({
+        ...current,
+        [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? 1 : -1)),
+      }));
+      setError(result.error.message);
+    }
   }
+
+  async function toggleComments(postId: string) {
+    if (activeComments === postId) {
+      setActiveComments(null);
+      return;
+    }
+    setActiveComments(postId);
+    setCommentDraft("");
+    setCommentLoading(true);
+    setError("");
+    try {
+      const { data, error: commentsError } = await supabase
+        .from("community_comments")
+        .select("id, post_id, author_id, author_name, content, created_at")
+        .eq("post_id", postId)
+        .order("created_at", { ascending: true });
+      if (commentsError) throw commentsError;
+      setComments((current) => ({ ...current, [postId]: (data ?? []) as CommunityComment[] }));
+    } catch (err) {
+      setError(err && typeof err === "object" && "message" in err
+        ? String(err.message)
+        : "Comments could not be loaded.");
+    } finally {
+      setCommentLoading(false);
+    }
+  }
+
+  async function submitComment(postId: string) {
+    const content = commentDraft.trim();
+    if (!content || commentSending) return;
+    if (!userId || membership?.status !== "active") {
+      setError("Sign in with an active community membership to reply.");
+      return;
+    }
+    setCommentSending(true);
+    setError("");
+    try {
+      const { data, error: insertError } = await supabase
+        .from("community_comments")
+        .insert({
+          post_id: postId,
+          author_id: userId,
+          author_name: membership.display_name,
+          content,
+        })
+        .select("id, post_id, author_id, author_name, content, created_at")
+        .single();
+      if (insertError) throw insertError;
+      setComments((current) => ({
+        ...current,
+        [postId]: [...(current[postId] ?? []), data as CommunityComment],
+      }));
+      setCommentDraft("");
+    } catch (err) {
+      setError(err && typeof err === "object" && "message" in err
+        ? String(err.message)
+        : "Your reply could not be submitted.");
+    } finally {
+      setCommentSending(false);
+    }
+  }
+
+  async function copyPost(postId: string) {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/community#post-${postId}`);
+      setNotice("Post link copied.");
+    } catch {
+      setError("Could not copy the post link on this browser.");
+    }
+    setOpenMenu(null);
+  }
+
 
   const canPost = Boolean(userId && membership?.status === "active");
 
   return (
     <>
       <style jsx>{`
-        .feed-feedback {
-          margin: 0 0 14px;
-          padding: 12px 14px;
-          border-radius: 10px;
-          font-size: 12px;
-          line-height: 1.6;
-        }
-        .feed-feedback.error {
-          color: #ff8585;
-          background: rgba(255, 80, 80, .1);
-        }
-        .feed-feedback.success {
-          color: #c7ff00;
-          background: rgba(199, 255, 0, .09);
-        }
-        .feed-gate {
-          margin: 8px 0 0;
-          color: #999;
-          font-size: 11px;
-          line-height: 1.6;
-        }
-        .feed-submit:disabled {
-          opacity: .55;
-          cursor: not-allowed;
-        }
-        .feed-loading, .feed-empty {
-          padding: 38px 18px;
-          color: #999;
-          text-align: center;
-          font-size: 13px;
-        }
+        .feed-feedback { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; font-size: 12px; line-height: 1.6; }
+        .feed-feedback.error { color: #ff8585; background: rgba(255,80,80,.1); }
+        .feed-feedback.success { color: #c7ff00; background: rgba(199,255,0,.09); }
+        .feed-gate { margin: 8px 0 0; color: #999; font-size: 11px; line-height: 1.6; }
+        .feed-submit:disabled { opacity: .55; cursor: not-allowed; }
+        .feed-loading, .feed-empty { padding: 38px 18px; color: #999; text-align: center; font-size: 13px; }
         .feed-loading :global(svg) { margin: 0 auto 10px; color: #c7ff00; }
-        .feed-media {
-          max-width: 100%;
-          max-height: 420px;
-          margin: 14px 0;
-          overflow: hidden;
-          border-radius: 12px;
-          background: #090909;
+        .feed-media { max-width: 100%; max-height: 420px; margin: 14px 0; overflow: hidden; border-radius: 12px; background: #090909; }
+        .feed-media img, .feed-media video { display: block; width: 100%; max-height: 420px; object-fit: contain; }
+        .feed-post { min-width: 0; overflow-wrap: anywhere; }
+        .post-head { position: relative; }
+        .post-menu-button { margin-left: auto; display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #343438; border-radius: 50%; background: #1c1c1f; color: #bbb; cursor: pointer; }
+        .post-menu-panel { position: absolute; top: 42px; right: 0; z-index: 5; min-width: 170px; padding: 6px; border: 1px solid #38383b; border-radius: 12px; background: #1a1a1d; box-shadow: 0 12px 30px #0009; }
+        .post-menu-panel button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: transparent; color: #ddd; text-align: left; font-size: 12px; cursor: pointer; }
+        .post-menu-panel button:hover { background: #29292d; }
+        .feed-post-actions button, .feed-post-actions .reply-trigger { display: inline-flex; align-items: center; gap: 7px; border: 0; background: transparent; color: inherit; padding: 0; cursor: pointer; font: inherit; }
+        .feed-post-actions button.is-liked { color: #c7ff00; }
+        .comment-panel { margin-top: 16px; padding-top: 14px; border-top: 1px solid #303034; }
+        .comment-list { display: grid; gap: 12px; margin-bottom: 14px; }
+        .comment-item { padding: 10px 12px; border-radius: 10px; background: #1c1c1f; }
+        .comment-item strong { display: block; margin-bottom: 4px; color: #f0f0f0; font-size: 11px; }
+        .comment-item p { margin: 0; color: #c5c5c8; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+        .comment-item time { display: block; margin-top: 5px; color: #777; font-size: 10px; }
+        .comment-form { display: flex; gap: 8px; align-items: flex-end; }
+        .comment-form textarea { flex: 1; min-width: 0; min-height: 42px; max-height: 110px; resize: vertical; padding: 10px 12px; border: 1px solid #38383b; border-radius: 10px; outline: none; background: #101012; color: #fff; font: inherit; font-size: 12px; }
+        .comment-form button { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px; border: 0; border-radius: 10px; background: var(--lime); color: #080808; cursor: pointer; }
+        .comment-form button:disabled { opacity: .5; cursor: not-allowed; }
+        .comment-empty, .comment-login { color: #888; font-size: 11px; line-height: 1.5; }
+        .feed-refresh { display: inline-flex; align-items: center; gap: 8px; align-self: center; padding: 10px 14px; border: 1px solid #343438; border-radius: 30px; background: #171719; color: #aaa; font-size: 11px; cursor: pointer; }\n        .feed-aside { min-width: 0; }
+        .aside-card { min-width: 0; overflow-wrap: anywhere; }
+        .aside-card h3 { overflow-wrap: anywhere; }
+        @media (max-width: 760px) {
+          .feed-layout { grid-template-columns: minmax(0,1fr); gap: 18px; padding-top: 22px; padding-bottom: 38px; }
+          .feed-main { min-width: 0; }
+          .composer { align-items: flex-start; padding: 15px; }
+          .composer .avatar { flex: 0 0 42px; }
+          .composer-content { min-width: 0; }
+          .composer-actions { gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+          .composer-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+          .feed-aside { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+          .feed-aside .aside-card { padding: 18px; }
+          .feed-aside .lime-card { min-height: 0; }
+          .feed-post { padding: 16px; }
+          .feed-post-actions { gap: 20px; flex-wrap: wrap; }
         }
-        .feed-media img, .feed-media video {
-          display: block;
-          width: 100%;
-          max-height: 420px;
-          object-fit: contain;
-        }
-        .feed-post-actions button { cursor: pointer; }
-        @media (max-width: 650px) {
-          .feed-post-actions { gap: 15px; flex-wrap: wrap; }
+        @media (max-width: 390px) {
+          .composer { gap: 10px; }
+          .composer .avatar { width: 36px; height: 36px; flex-basis: 36px; }
+          .composer-actions { flex-direction: column; }
+          .composer-actions button { width: 100%; }
         }
       `}</style>
 
-      <PageIntro
-        eyebrow="THE FAMZ ARE HERE"
-        title="COMMUNITY"
-        accent="FEED."
-        copy="Rehearsal gist, dance clips, shout-outs and the latest moves from both hubs."
-      />
+      <PageIntro eyebrow="THE FAMZ ARE HERE" title="COMMUNITY" accent="FEED."
+        copy="Rehearsal gist, dance clips, shout-outs and the latest moves from both hubs." />
 
       <section className="wrap feed-layout">
         <div className="feed-main">
           <div className="composer">
-            <div className="avatar">
-              {membership?.display_name?.charAt(0).toUpperCase() || "F"}
-            </div>
+            <div className="avatar">{membership?.display_name?.charAt(0).toUpperCase() || "F"}</div>
             <div className="composer-content">
-              <textarea
-                value={draft}
-                onChange={(event) => setDraft(event.target.value.slice(0, 3000))}
+              <textarea value={draft} onChange={(event) => setDraft(event.target.value.slice(0, 3000))}
                 placeholder={canPost ? "Drop a dance update for the Famz..." : "Join and get approved to post with the Famz..."}
-                maxLength={3000}
-                disabled={!canPost || posting}
-              />
+                maxLength={3000} disabled={!canPost || posting} />
               <div className="composer-actions">
                 <span>{draft.length}/3000 characters</span>
-                <button className="feed-submit" type="button" onClick={publish} disabled={!canPost || !draft.trim() || posting}>
+                <button className="feed-submit" type="button" onClick={publish}
+                  disabled={!canPost || !draft.trim() || posting}>
                   {posting ? <Loader2 size={15} className="spin" /> : <Send size={15} />}
                   {posting ? "Submitting..." : "Submit for review"}
                 </button>
@@ -242,38 +346,76 @@ export function CommunityFeed() {
             <div className="feed-loading"><Loader2 size={22} className="spin" /><p>Loading the Famz feed...</p></div>
           ) : items.length === 0 ? (
             <div className="feed-empty">No approved community updates yet. Be the first to share once your membership is active.</div>
-          ) : (
-            items.map((post) => (
-              <article className="feed-post" key={post.id}>
-                <div className="post-head">
-                  <span className="avatar">{post.author_name.charAt(0).toUpperCase()}</span>
-                  <div>
-                    <b>{post.author_name}</b>
-                    <small>{post.chapter || "KIMNATION FAMZ"} · {formatPostTime(post.created_at)}</small>
-                  </div>
-                  <span className="post-menu">•••</span>
+          ) : items.map((post) => (
+            <article className="feed-post" id={`post-${post.id}`} key={post.id}>
+              <div className="post-head">
+                <span className="avatar">{post.author_name.charAt(0).toUpperCase()}</span>
+                <div>
+                  <b>{post.author_name}</b>
+                  <small>{post.chapter || "KIMNATION FAMZ"} · {formatPostTime(post.created_at)}</small>
                 </div>
-                <p>{post.content}</p>
-                {post.media_url && (
-                  <div className="feed-media">
-                    {post.media_type === "video" ? (
-                      <video src={post.media_url} controls preload="metadata" />
-                    ) : post.media_type === "image" ? (
-                      <img src={post.media_url} alt={`Community post by ${post.author_name}`} />
-                    ) : (
-                      <a href={post.media_url} target="_blank" rel="noreferrer">View attachment</a>
-                    )}
+                <button className="post-menu-button" type="button" aria-label="Post options"
+                  aria-expanded={openMenu === post.id}
+                  onClick={() => setOpenMenu((current) => current === post.id ? null : post.id)}>
+                  <MoreHorizontal size={19} />
+                </button>
+                {openMenu === post.id && (
+                  <div className="post-menu-panel">
+                    <button type="button" onClick={() => void copyPost(post.id)}><Copy size={14} /> Copy post link</button>
+                    <button type="button" onClick={() => setOpenMenu(null)}><X size={14} /> Close menu</button>
                   </div>
                 )}
-                <div className="post-actions feed-post-actions">
-                  <button type="button" onClick={() => toggleLike(post.id)}>
-                    <Heart size={16} fill={liked.includes(post.id) ? "currentColor" : "none"} />
-                    {liked.includes(post.id) ? "1" : "0"} HYPE
-                  </button>
-                  <span><MessageCircle size={16} /> REPLIES</span>
+              </div>
+              <p>{post.content}</p>
+              {post.media_url && (
+                <div className="feed-media">
+                  {post.media_type === "video" ? <video src={post.media_url} controls preload="metadata" />
+                    : post.media_type === "image" ? <img src={post.media_url} alt={`Community post by ${post.author_name}`} />
+                    : <a href={post.media_url} target="_blank" rel="noreferrer">View attachment</a>}
                 </div>
-              </article>
-            ))
+              )}
+              <div className="post-actions feed-post-actions">
+                <button type="button" className={liked.includes(post.id) ? "is-liked" : ""}
+                  aria-pressed={liked.includes(post.id)} onClick={() => void toggleLike(post.id)}>
+                  <Heart size={16} fill={liked.includes(post.id) ? "currentColor" : "none"} />
+                  {likeCounts[post.id] ?? 0} HYPE
+                </button>
+                <button className="reply-trigger" type="button" aria-expanded={activeComments === post.id}
+                  onClick={() => void toggleComments(post.id)}>
+                  <MessageCircle size={16} /> REPLIES
+                </button>
+              </div>
+              {activeComments === post.id && (
+                <div className="comment-panel">
+                  {commentLoading ? <p className="comment-empty">Loading replies…</p> : (
+                    <div className="comment-list">
+                      {(comments[post.id] ?? []).length ? comments[post.id].map((comment) => (
+                        <div className="comment-item" key={comment.id}>
+                          <strong>{comment.author_name}</strong>
+                          <p>{comment.content}</p>
+                          <time>{formatPostTime(comment.created_at)}</time>
+                        </div>
+                      )) : <p className="comment-empty">No replies yet. Start the conversation.</p>}
+                    </div>
+                  )}
+                  {canPost ? (
+                    <form className="comment-form" onSubmit={(event) => { event.preventDefault(); void submitComment(post.id); }}>
+                      <textarea value={commentDraft} maxLength={1000} rows={2}
+                        onChange={(event) => setCommentDraft(event.target.value)}
+                        placeholder="Write a reply…" aria-label="Write a reply" />
+                      <button type="submit" disabled={!commentDraft.trim() || commentSending} aria-label="Send reply">
+                        {commentSending ? <Loader2 size={17} className="spin" /> : <Send size={17} />}
+                      </button>
+                    </form>
+                  ) : <p className="comment-login">Sign in with an approved community membership to reply.</p>}
+                </div>
+              )}
+            </article>
+          ))}
+          {!loading && items.length > 0 && (
+            <button type="button" className="feed-refresh" onClick={() => void loadFeed()}>
+              <RefreshCw size={14} /> Refresh feed
+            </button>
           )}
         </div>
 

@@ -2,12 +2,23 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Heart, MessageCircle, Loader2 } from "lucide-react";
+import {
+  ArrowUpRight,
+  Heart,
+  MessageCircle,
+  Loader2,
+  MoreHorizontal,
+  Send,
+  Copy,
+  ExternalLink,
+  X,
+} from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SectionHeading } from "../ui/SectionHeading";
 
 type PreviewPost = {
   id: string;
+  author_id: string;
   author_name: string;
   chapter: string | null;
   content: string;
@@ -16,126 +27,225 @@ type PreviewPost = {
   created_at: string;
 };
 
+type PreviewComment = {
+  id: string;
+  post_id: string;
+  author_id: string;
+  author_name: string;
+  content: string;
+  created_at: string;
+};
+
+type Membership = { display_name: string; status: "pending" | "active" | "suspended" };
+
 function formatPreviewTime(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Recently";
-  return new Intl.DateTimeFormat("en-NG", {
-    day: "numeric",
-    month: "short",
-  }).format(date);
+  return new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short" }).format(date);
 }
 
 export function CommunityPreview() {
   const supabase = useMemo(() => createClient(), []);
   const [posts, setPosts] = useState<PreviewPost[]>([]);
   const [loading, setLoading] = useState(true);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [membership, setMembership] = useState<Membership | null>(null);
+  const [liked, setLiked] = useState<string[]>([]);
+  const [likeCounts, setLikeCounts] = useState<Record<string, number>>({});
+  const [activeComments, setActiveComments] = useState<string | null>(null);
+  const [comments, setComments] = useState<Record<string, PreviewComment[]>>({});
+  const [commentDraft, setCommentDraft] = useState("");
+  const [commentLoading, setCommentLoading] = useState(false);
+  const [commentSending, setCommentSending] = useState(false);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState("");
 
   const loadPosts = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .from("community_posts")
-      .select("id, author_name, chapter, content, media_url, media_type, created_at")
-      .eq("status", "published")
-      .order("created_at", { ascending: false })
-      .limit(3);
+    const [authResult, postsResult] = await Promise.all([
+      supabase.auth.getUser(),
+      supabase.from("community_posts")
+        .select("id, author_id, author_name, chapter, content, media_url, media_type, created_at")
+        .eq("status", "published").order("created_at", { ascending: false }).limit(3),
+    ]);
 
-    if (error) {
-      console.error("Homepage community preview loading error:", error);
+    if (authResult.error) console.error("Community preview auth error:", authResult.error);
+    if (postsResult.error) {
+      console.error("Homepage community preview loading error:", postsResult.error);
       setPosts([]);
+      setLoading(false);
+      return;
+    }
+
+    const rows = (postsResult.data ?? []) as PreviewPost[];
+    setPosts(rows);
+    const user = authResult.data.user;
+    setUserId(user?.id ?? null);
+
+    if (user) {
+      const { data: member, error: memberError } = await supabase.from("community_members")
+        .select("display_name, status").eq("user_id", user.id).maybeSingle();
+      if (memberError) console.error("Community preview membership error:", memberError);
+      setMembership((member as Membership | null) ?? null);
     } else {
-      setPosts((data ?? []) as PreviewPost[]);
+      setMembership(null);
+    }
+
+    if (rows.length) {
+      const ids = rows.map((post) => post.id);
+      const { data: likeRows, error: likesError } = await supabase.from("community_likes")
+        .select("post_id, user_id").in("post_id", ids);
+      if (likesError) {
+        console.error("Community preview likes error:", likesError);
+      } else {
+        const counts: Record<string, number> = {};
+        const mine: string[] = [];
+        (likeRows ?? []).forEach((row: { post_id: string; user_id: string }) => {
+          counts[row.post_id] = (counts[row.post_id] ?? 0) + 1;
+          if (user && row.user_id === user.id) mine.push(row.post_id);
+        });
+        setLikeCounts(counts);
+        setLiked(mine);
+      }
     }
     setLoading(false);
   }, [supabase]);
 
-  useEffect(() => {
-    void loadPosts();
-  }, [loadPosts]);
+  useEffect(() => { void loadPosts(); }, [loadPosts]);
+
+  async function toggleLike(postId: string) {
+    if (!userId || membership?.status !== "active") {
+      setFeedback("Sign in with an approved, active community membership to hype a post.");
+      return;
+    }
+    const alreadyLiked = liked.includes(postId);
+    setLiked((current) => alreadyLiked ? current.filter((id) => id !== postId) : [...current, postId]);
+    setLikeCounts((current) => ({ ...current, [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? -1 : 1)) }));
+    const result = alreadyLiked
+      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", userId)
+      : await supabase.from("community_likes").insert({ post_id: postId, user_id: userId });
+    if (result.error) {
+      setLiked((current) => alreadyLiked ? [...current, postId] : current.filter((id) => id !== postId));
+      setLikeCounts((current) => ({ ...current, [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? 1 : -1)) }));
+      setFeedback(result.error.message || "Your hype could not be saved. Please try again.");
+    } else {
+      setFeedback("");
+    }
+  }
+
+  async function toggleComments(postId: string) {
+    if (activeComments === postId) { setActiveComments(null); return; }
+    setActiveComments(postId);
+    setCommentDraft("");
+    setCommentLoading(true);
+    const { data, error } = await supabase.from("community_comments")
+      .select("id, post_id, author_id, author_name, content, created_at")
+      .eq("post_id", postId).order("created_at", { ascending: true });
+    if (error) setFeedback(error.message || "Replies could not be loaded.");
+    else setComments((current) => ({ ...current, [postId]: (data ?? []) as PreviewComment[] }));
+    setCommentLoading(false);
+  }
+
+  async function submitComment(postId: string) {
+    const content = commentDraft.trim();
+    if (!content || !userId || membership?.status !== "active" || commentSending) return;
+    setCommentSending(true);
+    const { data, error } = await supabase.from("community_comments").insert({
+      post_id: postId,
+      author_id: userId,
+      author_name: membership.display_name,
+      content,
+    }).select("id, post_id, author_id, author_name, content, created_at").single();
+    if (error) setFeedback(error.message || "Your reply could not be submitted.");
+    else {
+      setComments((current) => ({ ...current, [postId]: [...(current[postId] ?? []), data as PreviewComment] }));
+      setCommentDraft("");
+      setFeedback("");
+    }
+    setCommentSending(false);
+  }
+
+  async function copyPostLink(postId: string) {
+    const url = `${window.location.origin}/community#post-${postId}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setFeedback("Post link copied.");
+    } catch {
+      setFeedback("Copying is unavailable in this browser. Open the full community post instead.");
+    }
+    setOpenMenu(null);
+  }
+
+  const canReply = Boolean(userId && membership?.status === "active");
 
   return (
     <>
       <style jsx>{`
-        .community-preview-state {
-          grid-column: 1 / -1;
-          padding: 28px 18px;
-          border: 1px solid #29292c;
-          border-radius: 14px;
-          color: #999;
-          text-align: center;
-          font-size: 12px;
-        }
-        .preview-media {
-          height: 180px;
-          margin-top: 12px;
-          overflow: hidden;
-          border-radius: 12px;
-          background: #090909;
-        }
-        .preview-media img, .preview-media video {
-          display: block;
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-        .preview-post-copy {
-          display: -webkit-box;
-          -webkit-line-clamp: 3;
-          -webkit-box-orient: vertical;
-          overflow: hidden;
-        }
+        .community-preview-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),520px)); justify-content:start; gap:16px; }
+        .preview-card { min-width:0; position:relative; }
+        .preview-menu-wrap { margin-left:auto; position:relative; }
+        .preview-menu-button { display:grid; place-items:center; width:34px; height:34px; border:1px solid #343438; border-radius:50%; background:#1c1c1f; color:#bbb; cursor:pointer; }
+        .preview-menu-panel { position:absolute; top:40px; right:0; z-index:10; min-width:180px; padding:6px; border:1px solid #38383b; border-radius:12px; background:#1a1a1d; box-shadow:0 12px 30px #0009; }
+        .preview-menu-panel a,.preview-menu-panel button { display:flex; align-items:center; gap:9px; width:100%; padding:10px; border:0; border-radius:8px; background:transparent; color:#ddd; text-align:left; font-size:12px; cursor:pointer; text-decoration:none; }
+        .preview-menu-panel a:hover,.preview-menu-panel button:hover { background:#29292d; }
+        .preview-post-copy { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+        .preview-media { height:180px; margin-top:12px; overflow:hidden; border-radius:12px; background:#090909; }
+        .preview-media img,.preview-media video { display:block; width:100%; height:100%; object-fit:cover; }
+        .preview-actions { display:flex; flex-wrap:wrap; gap:20px; padding-top:14px; color:#a4a4a8; font-size:10px; font-weight:800; letter-spacing:.5px; }
+        .preview-actions button { display:inline-flex; align-items:center; gap:7px; padding:0; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+        .preview-actions button.is-liked { color:#c7ff00; }
+        .preview-comments { margin-top:14px; padding-top:13px; border-top:1px solid #303034; }
+        .preview-comment-list { display:grid; gap:9px; margin-bottom:12px; }
+        .preview-comment { padding:9px 11px; border-radius:9px; background:#1c1c1f; }
+        .preview-comment strong { display:block; margin-bottom:3px; color:#eee; font-size:11px; }
+        .preview-comment p { margin:0; color:#c5c5c8; font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+        .preview-comment-form { display:flex; align-items:flex-end; gap:8px; }
+        .preview-comment-form textarea { flex:1; min-width:0; min-height:42px; max-height:100px; padding:10px; border:1px solid #38383b; border-radius:9px; background:#101012; color:#fff; font:inherit; resize:vertical; }
+        .preview-comment-form button { display:grid; place-items:center; width:40px; height:40px; border:0; border-radius:9px; background:var(--lime); color:#080808; cursor:pointer; }
+        .preview-comment-form button:disabled { opacity:.5; cursor:not-allowed; }
+        .preview-feedback { margin:10px 0 0; color:#c7ff00; font-size:11px; line-height:1.5; }
+        @media(max-width:650px) { .community-preview-grid { grid-template-columns:minmax(0,1fr); } .preview-media { height:auto; max-height:320px; } .preview-media img,.preview-media video { height:auto; max-height:320px; object-fit:contain; } }
       `}</style>
 
       <section className="section wrap">
         <div className="section-top">
-          <SectionHeading
-            eyebrow="THE PEOPLE MAKE THE MOVEMENT"
-            title="COMMUNITY"
-            accent="FEED."
-            copy="Fresh clips, rehearsal moments and dance-floor gist from the Famz."
-          />
-          <Link className="text-link" href="/community">
-            Open community <ArrowUpRight size={16} />
-          </Link>
+          <SectionHeading eyebrow="THE PEOPLE MAKE THE MOVEMENT" title="COMMUNITY" accent="FEED." copy="Fresh clips, rehearsal moments and dance-floor gist from the Famz." />
+          <Link className="text-link" href="/community">Open community <ArrowUpRight size={16} /></Link>
         </div>
 
-        <div className="post-grid">
+        <div className="post-grid community-preview-grid">
           {loading ? (
             <div className="community-preview-state"><Loader2 size={19} className="spin" /> Loading community updates...</div>
           ) : posts.length === 0 ? (
             <div className="community-preview-state">The Famz community is getting ready. Approved updates will appear here.</div>
-          ) : (
-            posts.map((post, index) => (
-              <article className="post-card" key={post.id}>
-                <div className="post-head">
-                  <span className="avatar">{post.author_name.charAt(0).toUpperCase()}</span>
-                  <div>
-                    <b>{post.author_name}</b>
-                    <small>{post.chapter || "KIMNATION FAMZ"} · {formatPreviewTime(post.created_at)}</small>
-                  </div>
-                  <span className="post-menu">•••</span>
+          ) : posts.map((post, index) => (
+            <article className="post-card preview-card" key={post.id}>
+              <div className="post-head">
+                <span className="avatar">{post.author_name.charAt(0).toUpperCase()}</span>
+                <div><b>{post.author_name}</b><small>{post.chapter || "KIMNATION FAMZ"} · {formatPreviewTime(post.created_at)}</small></div>
+                <div className="preview-menu-wrap">
+                  <button className="preview-menu-button" type="button" aria-label="Post options" aria-expanded={openMenu === post.id} onClick={() => setOpenMenu((current) => current === post.id ? null : post.id)}><MoreHorizontal size={19} /></button>
+                  {openMenu === post.id && <div className="preview-menu-panel">
+                    <Link href={`/community#post-${post.id}`} onClick={() => setOpenMenu(null)}><ExternalLink size={14}/> Open full post</Link>
+                    <button type="button" onClick={() => void copyPostLink(post.id)}><Copy size={14}/> Copy post link</button>
+                    <button type="button" onClick={() => setOpenMenu(null)}><X size={14}/> Close menu</button>
+                  </div>}
                 </div>
-                <p className="preview-post-copy">{post.content}</p>
-                {post.media_url ? (
-                  <div className="preview-media">
-                    {post.media_type === "video" ? (
-                      <video src={post.media_url} controls preload="metadata" />
-                    ) : (
-                      <img src={post.media_url} alt={`Community update by ${post.author_name}`} />
-                    )}
-                  </div>
-                ) : (
-                  <div className={`post-art art-${(index % 3) + 1}`}>
-                    <span>{index === 0 ? "FAMZ MOMENT" : index === 1 ? "LAGOS ENERGY" : "ONE CREW. ONE VIBE."}</span>
-                  </div>
-                )}
-                <div className="post-actions">
-                  <span><Heart size={16} /> HYPE</span>
-                  <span><MessageCircle size={16} /> REPLIES</span>
-                </div>
-              </article>
-            ))
-          )}
+              </div>
+              <p className="preview-post-copy">{post.content}</p>
+              {post.media_url ? <div className="preview-media">{post.media_type === "video" ? <video src={post.media_url} controls preload="metadata" /> : <img src={post.media_url} alt={`Community update by ${post.author_name}`} />}</div> : <div className={`post-art art-${(index % 3) + 1}`}><span>{index === 0 ? "FAMZ MOMENT" : index === 1 ? "LAGOS ENERGY" : "ONE CREW. ONE VIBE."}</span></div>}
+              <div className="preview-actions">
+                <button type="button" className={liked.includes(post.id) ? "is-liked" : ""} aria-pressed={liked.includes(post.id)} onClick={() => void toggleLike(post.id)}><Heart size={16} fill={liked.includes(post.id) ? "currentColor" : "none"}/>{likeCounts[post.id] ?? 0} HYPE</button>
+                <button type="button" aria-expanded={activeComments === post.id} onClick={() => void toggleComments(post.id)}><MessageCircle size={16}/> REPLIES ({comments[post.id]?.length ?? 0})</button>
+              </div>
+              {activeComments === post.id && <div className="preview-comments">
+                {commentLoading ? <p className="preview-feedback">Loading replies…</p> : <div className="preview-comment-list">{(comments[post.id] ?? []).length ? comments[post.id].map((comment) => <div className="preview-comment" key={comment.id}><strong>{comment.author_name}</strong><p>{comment.content}</p></div>) : <p className="preview-feedback">No replies yet. Start the conversation.</p>}</div>}
+                {canReply ? <form className="preview-comment-form" onSubmit={(event) => { event.preventDefault(); void submitComment(post.id); }}><textarea value={commentDraft} maxLength={1000} rows={2} onChange={(event) => setCommentDraft(event.target.value)} placeholder="Write a reply…" aria-label="Write a reply"/><button type="submit" disabled={!commentDraft.trim() || commentSending} aria-label="Send reply">{commentSending ? <Loader2 size={16} className="spin"/> : <Send size={16}/>}</button></form> : <p className="preview-feedback">Sign in with an approved community membership to reply.</p>}
+              </div>}
+            </article>
+          ))}
         </div>
+        {feedback && <p className="preview-feedback" role="status">{feedback}</p>}
       </section>
     </>
   );
