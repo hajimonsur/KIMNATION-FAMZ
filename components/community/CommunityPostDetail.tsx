@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Heart, MessageCircle, Send, Loader2, LogIn } from "lucide-react";
+import { ArrowLeft, Heart, MessageCircle, Send, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type Membership = {
@@ -63,7 +63,7 @@ export function CommunityPostDetail() {
     setError("");
     try {
       const [authResult, postResult, commentsResult, likesResult] = await Promise.all([
-        supabase.auth.getUser(),
+        supabase.auth.getSession(),
         supabase.from("community_posts")
           .select("id, author_id, author_name, chapter, content, media_url, media_type, status, created_at")
           .eq("id", postId).eq("status", "published").maybeSingle(),
@@ -72,7 +72,6 @@ export function CommunityPostDetail() {
           .eq("post_id", postId).order("created_at", { ascending: true }),
         supabase.from("community_likes").select("user_id").eq("post_id", postId),
       ]);
-      if (authResult.error) throw authResult.error;
       if (postResult.error) throw postResult.error;
       if (commentsResult.error) throw commentsResult.error;
       if (likesResult.error) throw likesResult.error;
@@ -84,7 +83,7 @@ export function CommunityPostDetail() {
         return;
       }
 
-      const user = authResult.data.user;
+      const user = authResult.data.session?.user ?? null;
       setUserId(user?.id ?? null);
       setPost(postResult.data as CommunityPost);
       setComments((commentsResult.data ?? []) as CommunityComment[]);
@@ -113,11 +112,26 @@ export function CommunityPostDetail() {
 
   useEffect(() => { void loadPost(); }, [loadPost]);
 
-  const canInteract = Boolean(userId && membership?.status === "active");
+  async function ensureGuestSession() {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.user) {
+      setUserId(sessionData.session.user.id);
+      return sessionData.session.user.id;
+    }
+    const { data, error: guestError } = await supabase.auth.signInAnonymously();
+    if (guestError) throw new Error("Guest access is not enabled yet. Enable Anonymous Sign-ins in Supabase Authentication settings.");
+    if (!data.user) throw new Error("A guest session could not be created. Please try again.");
+    setUserId(data.user.id);
+    return data.user.id;
+  }
 
   async function toggleLike() {
-    if (!userId || membership?.status !== "active" || liking) {
-      if (!userId || membership?.status !== "active") setError("Sign in with an active community account to hype this post.");
+    if (liking) return;
+    let actorId = userId;
+    try {
+      if (!actorId) actorId = await ensureGuestSession();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start guest access.");
       return;
     }
     setLiking(true);
@@ -126,8 +140,8 @@ export function CommunityPostDetail() {
     setLiked(!wasLiked);
     setLikeCount((count) => Math.max(0, count + (wasLiked ? -1 : 1)));
     const result = wasLiked
-      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", userId)
-      : await supabase.from("community_likes").insert({ post_id: postId, user_id: userId });
+      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", actorId)
+      : await supabase.from("community_likes").insert({ post_id: postId, user_id: actorId });
     if (result.error) {
       setLiked(wasLiked);
       setLikeCount((count) => Math.max(0, count + (wasLiked ? 1 : -1)));
@@ -140,8 +154,11 @@ export function CommunityPostDetail() {
     event.preventDefault();
     const content = draft.trim();
     if (!content || sending) return;
-    if (!userId || membership?.status !== "active") {
-      setError("Sign in with an approved, active community membership to reply.");
+    let actorId = userId;
+    try {
+      if (!actorId) actorId = await ensureGuestSession();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start guest access.");
       return;
     }
     setSending(true);
@@ -150,8 +167,8 @@ export function CommunityPostDetail() {
       const { data, error: insertError } = await supabase.from("community_comments")
         .insert({
           post_id: postId,
-          author_id: userId,
-          author_name: membership.display_name,
+          author_id: actorId,
+          author_name: membership?.status === "active" ? membership.display_name : "Guest",
           content,
         })
         .select("id, post_id, author_id, author_name, content, created_at")
@@ -255,16 +272,13 @@ export function CommunityPostDetail() {
                 </div>
               ) : <p className="comment-empty">No replies yet. Start the conversation.</p>}
 
-              {canInteract ? (
-                <form className="comment-form" onSubmit={submitComment}>
-                  <textarea value={draft} maxLength={1000} rows={2} onChange={(event) => setDraft(event.target.value)} placeholder="Write a reply…" aria-label="Write a reply" />
-                  <button type="submit" disabled={!draft.trim() || sending} aria-label="Send reply">
-                    {sending ? <Loader2 size={18} className="spin" /> : <Send size={18} />}
-                  </button>
-                </form>
-              ) : (
-                <p className="comment-gate"><LogIn size={14} /> Sign in with an approved, active community membership to reply.</p>
-              )}
+              <form className="comment-form" onSubmit={submitComment}>
+                <textarea value={draft} maxLength={1000} rows={2} onChange={(event) => setDraft(event.target.value)} placeholder={membership?.status === "active" ? "Write a reply…" : "Reply as Guest…"} aria-label="Write a reply" />
+                <button type="submit" disabled={!draft.trim() || sending} aria-label="Send reply">
+                  {sending ? <Loader2 size={18} className="spin" /> : <Send size={18} />}
+                </button>
+              </form>
+              {membership?.status !== "active" && <p className="comment-gate">Your reply will appear as Guest. Only approved members can publish posts.</p>}
             </section>
           </>
         )}

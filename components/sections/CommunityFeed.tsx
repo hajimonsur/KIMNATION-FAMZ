@@ -104,16 +104,16 @@ export function CommunityFeed() {
     setError("");
     try {
       const [authResult, postsResult] = await Promise.all([
-        supabase.auth.getUser(),
+        supabase.auth.getSession(),
         supabase.from("community_posts")
           .select("id, author_id, author_name, chapter, content, media_url, media_type, status, created_at")
           .eq("status", "published")
           .order("created_at", { ascending: false }),
       ]);
-      if (authResult.error) throw authResult.error;
+      // A missing session is normal for public visitors; published posts remain public.
       if (postsResult.error) throw postsResult.error;
 
-      const user = authResult.data.user;
+      const user = authResult.data.session?.user ?? null;
       setUserId(user?.id ?? null);
       if (user) {
         const { data: member, error: memberError } = await supabase
@@ -226,13 +226,25 @@ export function CommunityFeed() {
     }
   }
 
-  async function toggleLike(postId: string) {
-    if (!userId) {
-      setError("Sign in with an active community account to hype a post.");
-      return;
+  async function ensureGuestSession() {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.user) {
+      setUserId(sessionData.session.user.id);
+      return sessionData.session.user.id;
     }
-    if (membership?.status !== "active") {
-      setError("Only active community members can hype posts.");
+    const { data, error: guestError } = await supabase.auth.signInAnonymously();
+    if (guestError) throw new Error("Guest access is not enabled yet. Enable Anonymous Sign-ins in Supabase Authentication settings.");
+    if (!data.user) throw new Error("A guest session could not be created. Please try again.");
+    setUserId(data.user.id);
+    return data.user.id;
+  }
+
+  async function toggleLike(postId: string) {
+    let actorId = userId;
+    try {
+      if (!actorId) actorId = await ensureGuestSession();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start guest access.");
       return;
     }
     const alreadyLiked = liked.includes(postId);
@@ -242,8 +254,8 @@ export function CommunityFeed() {
       [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? -1 : 1)),
     }));
     const result = alreadyLiked
-      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", userId)
-      : await supabase.from("community_likes").insert({ post_id: postId, user_id: userId });
+      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", actorId)
+      : await supabase.from("community_likes").insert({ post_id: postId, user_id: actorId });
     if (result.error) {
       setLiked((current) => alreadyLiked ? [...current, postId] : current.filter((id) => id !== postId));
       setLikeCounts((current) => ({
@@ -283,8 +295,11 @@ export function CommunityFeed() {
   async function submitComment(postId: string) {
     const content = commentDraft.trim();
     if (!content || commentSending) return;
-    if (!userId || membership?.status !== "active") {
-      setError("Sign in with an active community membership to reply.");
+    let actorId = userId;
+    try {
+      if (!actorId) actorId = await ensureGuestSession();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start guest access.");
       return;
     }
     setCommentSending(true);
@@ -294,8 +309,8 @@ export function CommunityFeed() {
         .from("community_comments")
         .insert({
           post_id: postId,
-          author_id: userId,
-          author_name: membership.display_name,
+          author_id: actorId,
+          author_name: membership?.status === "active" ? membership.display_name : "Guest",
           content,
         })
         .select("id, post_id, author_id, author_name, content, created_at")
@@ -436,10 +451,10 @@ export function CommunityFeed() {
                   {posting ? "Submitting..." : "Submit for review"}
                 </button>
               </div>
-              {!userId && <p className="feed-gate"><LogIn size={13} /> Sign in with your community account to submit an update.</p>}
+              {!userId && <p className="feed-gate"><LogIn size={13} /> Viewing is open to everyone. Join and get approved to publish posts.</p>}
               {userId && membership?.status === "pending" && <p className="feed-gate">Your membership is awaiting administrator approval. Posting will unlock once approved.</p>}
               {userId && membership?.status === "suspended" && <p className="feed-gate">Your community membership is currently suspended. Contact an administrator for assistance.</p>}
-              {userId && !membership && <p className="feed-gate">You do not have a community membership yet. Register to request access.</p>}
+              {userId && !membership && <p className="feed-gate">You're browsing as a guest. Guest accounts can reply and HYPE, but cannot publish posts.</p>}
             </div>
           </div>
 
@@ -516,7 +531,14 @@ export function CommunityFeed() {
                         {commentSending ? <Loader2 size={17} className="spin" /> : <Send size={17} />}
                       </button>
                     </form>
-                  ) : <p className="comment-login">Sign in with an approved community membership to reply.</p>}
+                  ) : <form className="comment-form" onSubmit={(event) => { event.preventDefault(); void submitComment(post.id); }}>
+                    <textarea value={commentDraft} maxLength={1000} rows={2}
+                      onChange={(event) => setCommentDraft(event.target.value)}
+                      placeholder="Reply as Guest…" aria-label="Write a reply" />
+                    <button type="submit" disabled={!commentDraft.trim() || commentSending} aria-label="Send reply">
+                      {commentSending ? <Loader2 size={17} className="spin" /> : <Send size={17} />}
+                    </button>
+                  </form>}
                 </div>
               )}
             </article>
