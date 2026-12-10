@@ -63,13 +63,13 @@ export function CommunityPreview() {
   const loadPosts = useCallback(async () => {
     setLoading(true);
     const [authResult, postsResult] = await Promise.all([
-      supabase.auth.getUser(),
+      supabase.auth.getSession(),
       supabase.from("community_posts")
         .select("id, author_id, author_name, chapter, content, media_url, media_type, created_at")
         .eq("status", "published").order("created_at", { ascending: false }).limit(3),
     ]);
 
-    if (authResult.error) console.error("Community preview auth error:", authResult.error);
+    // No existing session is normal for public visitors.
     if (postsResult.error) {
       console.error("Homepage community preview loading error:", postsResult.error);
       setPosts([]);
@@ -79,7 +79,7 @@ export function CommunityPreview() {
 
     const rows = (postsResult.data ?? []) as PreviewPost[];
     setPosts(rows);
-    const user = authResult.data.user;
+    const user = authResult.data.session?.user ?? null;
     setUserId(user?.id ?? null);
 
     if (user) {
@@ -113,17 +113,36 @@ export function CommunityPreview() {
 
   useEffect(() => { void loadPosts(); }, [loadPosts]);
 
+  async function ensureGuestSession() {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.user) {
+      setUserId(sessionData.session.user.id);
+      return sessionData.session.user.id;
+    }
+
+    const { data, error } = await supabase.auth.signInAnonymously();
+    if (error) {
+      throw new Error("Guest access is not enabled. Enable Anonymous Sign-Ins in Supabase Authentication settings.");
+    }
+    if (!data.user) throw new Error("A guest session could not be created. Please try again.");
+    setUserId(data.user.id);
+    return data.user.id;
+  }
+
   async function toggleLike(postId: string) {
-    if (!userId || membership?.status !== "active") {
-      setFeedback("Sign in with an approved, active community membership to hype a post.");
+    let actorId = userId;
+    try {
+      if (!actorId) actorId = await ensureGuestSession();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Could not start guest access.");
       return;
     }
     const alreadyLiked = liked.includes(postId);
     setLiked((current) => alreadyLiked ? current.filter((id) => id !== postId) : [...current, postId]);
     setLikeCounts((current) => ({ ...current, [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? -1 : 1)) }));
     const result = alreadyLiked
-      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", userId)
-      : await supabase.from("community_likes").insert({ post_id: postId, user_id: userId });
+      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", actorId)
+      : await supabase.from("community_likes").insert({ post_id: postId, user_id: actorId });
     if (result.error) {
       setLiked((current) => alreadyLiked ? [...current, postId] : current.filter((id) => id !== postId));
       setLikeCounts((current) => ({ ...current, [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? 1 : -1)) }));
@@ -148,12 +167,19 @@ export function CommunityPreview() {
 
   async function submitComment(postId: string) {
     const content = commentDraft.trim();
-    if (!content || !userId || membership?.status !== "active" || commentSending) return;
+    if (!content || commentSending) return;
+    let actorId = userId;
+    try {
+      if (!actorId) actorId = await ensureGuestSession();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Could not start guest access.");
+      return;
+    }
     setCommentSending(true);
     const { data, error } = await supabase.from("community_comments").insert({
       post_id: postId,
-      author_id: userId,
-      author_name: membership.display_name,
+      author_id: actorId,
+      author_name: membership?.status === "active" ? membership.display_name : "Guest",
       content,
     }).select("id, post_id, author_id, author_name, content, created_at").single();
     if (error) setFeedback(error.message || "Your reply could not be submitted.");
@@ -166,7 +192,7 @@ export function CommunityPreview() {
   }
 
   async function copyPostLink(postId: string) {
-    const url = `${window.location.origin}/community#post-${postId}`;
+    const url = `${window.location.origin}/community/${postId}`;
     try {
       await navigator.clipboard.writeText(url);
       setFeedback("Post link copied.");
@@ -175,8 +201,6 @@ export function CommunityPreview() {
     }
     setOpenMenu(null);
   }
-
-  const canReply = Boolean(userId && membership?.status === "active");
 
   return (
     <>
@@ -226,7 +250,7 @@ export function CommunityPreview() {
                 <div className="preview-menu-wrap">
                   <button className="preview-menu-button" type="button" aria-label="Post options" aria-expanded={openMenu === post.id} onClick={() => setOpenMenu((current) => current === post.id ? null : post.id)}><MoreHorizontal size={19} /></button>
                   {openMenu === post.id && <div className="preview-menu-panel">
-                    <Link href={`/community#post-${post.id}`} onClick={() => setOpenMenu(null)}><ExternalLink size={14}/> Open full post</Link>
+                    <Link href={`/community/${post.id}`} onClick={() => setOpenMenu(null)}><ExternalLink size={14}/> Open full post</Link>
                     <button type="button" onClick={() => void copyPostLink(post.id)}><Copy size={14}/> Copy post link</button>
                     <button type="button" onClick={() => setOpenMenu(null)}><X size={14}/> Close menu</button>
                   </div>}
@@ -240,7 +264,7 @@ export function CommunityPreview() {
               </div>
               {activeComments === post.id && <div className="preview-comments">
                 {commentLoading ? <p className="preview-feedback">Loading replies…</p> : <div className="preview-comment-list">{(comments[post.id] ?? []).length ? comments[post.id].map((comment) => <div className="preview-comment" key={comment.id}><strong>{comment.author_name}</strong><p>{comment.content}</p></div>) : <p className="preview-feedback">No replies yet. Start the conversation.</p>}</div>}
-                {canReply ? <form className="preview-comment-form" onSubmit={(event) => { event.preventDefault(); void submitComment(post.id); }}><textarea value={commentDraft} maxLength={1000} rows={2} onChange={(event) => setCommentDraft(event.target.value)} placeholder="Write a reply…" aria-label="Write a reply"/><button type="submit" disabled={!commentDraft.trim() || commentSending} aria-label="Send reply">{commentSending ? <Loader2 size={16} className="spin"/> : <Send size={16}/>}</button></form> : <p className="preview-feedback">Sign in with an approved community membership to reply.</p>}
+                <form className="preview-comment-form" onSubmit={(event) => { event.preventDefault(); void submitComment(post.id); }}><textarea value={commentDraft} maxLength={1000} rows={2} onChange={(event) => setCommentDraft(event.target.value)} placeholder={membership?.status === "active" ? "Write a reply…" : "Reply as Guest…"} aria-label="Write a reply"/><button type="submit" disabled={!commentDraft.trim() || commentSending} aria-label="Send reply">{commentSending ? <Loader2 size={16} className="spin"/> : <Send size={16}/>}</button></form>{membership?.status !== "active" && <p className="preview-feedback">Your reply will appear as Guest. Only approved members can publish posts.</p>}
               </div>}
             </article>
           ))}
