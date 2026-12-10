@@ -6,6 +6,7 @@ import {
   Copy, X, RefreshCw, ImagePlus,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { PageIntro } from "@/components/ui/PageIntro";
 
@@ -47,6 +48,7 @@ function formatPostTime(value: string) {
 
 export function CommunityFeed() {
   const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
   const [items, setItems] = useState<CommunityPost[]>([]);
   const [membership, setMembership] = useState<Membership | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
@@ -57,6 +59,7 @@ export function CommunityFeed() {
   const [notice, setNotice] = useState("");
   const [liked, setLiked] = useState<string[]>([]);
   const [likeCounts, setLikeCounts] = useState<Record<string, number>>({});
+  const [replyCounts, setReplyCounts] = useState<Record<string, number>>({});
   const [activeComments, setActiveComments] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<string, CommunityComment[]>>({});
   const [commentDraft, setCommentDraft] = useState("");
@@ -132,9 +135,17 @@ export function CommunityFeed() {
 
       if (posts.length) {
         const ids = posts.map((post) => post.id);
-        const { data: likeRows, error: likesError } = await supabase
-          .from("community_likes").select("post_id, user_id").in("post_id", ids);
+        const [{ data: likeRows, error: likesError }, { data: commentRows, error: commentsError }] = await Promise.all([
+          supabase.from("community_likes").select("post_id, user_id").in("post_id", ids),
+          supabase.from("community_comments").select("post_id").in("post_id", ids),
+        ]);
         if (likesError) throw likesError;
+        if (commentsError) throw commentsError;
+        const replyTotals: Record<string, number> = {};
+        (commentRows ?? []).forEach((row: { post_id: string }) => {
+          replyTotals[row.post_id] = (replyTotals[row.post_id] ?? 0) + 1;
+        });
+        setReplyCounts(replyTotals);
 
         const counts: Record<string, number> = {};
         const mine: string[] = [];
@@ -147,6 +158,7 @@ export function CommunityFeed() {
       } else {
         setLikeCounts({});
         setLiked([]);
+        setReplyCounts({});
       }
     } catch (err) {
       console.error("Community feed loading error:", err);
@@ -282,7 +294,9 @@ export function CommunityFeed() {
         .eq("post_id", postId)
         .order("created_at", { ascending: true });
       if (commentsError) throw commentsError;
-      setComments((current) => ({ ...current, [postId]: (data ?? []) as CommunityComment[] }));
+      const loadedComments = (data ?? []) as CommunityComment[];
+      setComments((current) => ({ ...current, [postId]: loadedComments }));
+      setReplyCounts((current) => ({ ...current, [postId]: loadedComments.length }));
     } catch (err) {
       setError(err && typeof err === "object" && "message" in err
         ? String(err.message)
@@ -320,6 +334,7 @@ export function CommunityFeed() {
         ...current,
         [postId]: [...(current[postId] ?? []), data as CommunityComment],
       }));
+      setReplyCounts((current) => ({ ...current, [postId]: (current[postId] ?? 0) + 1 }));
       setCommentDraft("");
     } catch (err) {
       setError(err && typeof err === "object" && "message" in err
@@ -362,7 +377,8 @@ export function CommunityFeed() {
         .feed-loading :global(svg) { margin: 0 auto 10px; color: #c7ff00; }
         .feed-media { max-width: 100%; max-height: 420px; margin: 14px 0; overflow: hidden; border-radius: 12px; background: #090909; }
         .feed-media img, .feed-media video { display: block; width: 100%; max-height: 420px; object-fit: contain; }
-        .feed-post { min-width: 0; overflow-wrap: anywhere; }
+        .feed-post { min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+        .feed-post:focus-visible { outline: 2px solid var(--lime); outline-offset: 4px; }
         .post-open-author { display: inline-flex; align-items: center; gap: 11px; min-width: 0; color: inherit; text-decoration: none; }
         .post-author-copy { display: grid; gap: 3px; min-width: 0; }
         .post-open-author:hover b, .post-open-content:hover .post-view-link { color: var(--lime); }
@@ -466,7 +482,27 @@ export function CommunityFeed() {
           ) : items.length === 0 ? (
             <div className="feed-empty">No approved community updates yet. Be the first to share once your membership is active.</div>
           ) : items.map((post) => (
-            <article className="feed-post" id={`post-${post.id}`} key={post.id}>
+            <article
+              className="feed-post"
+              id={`post-${post.id}`}
+              key={post.id}
+              role="link"
+              tabIndex={0}
+              aria-label={`Open community post by ${post.author_name}`}
+              onClick={(event) => {
+                const target = event.target as HTMLElement;
+                if (target.closest("button, a, textarea, input, form, video")) return;
+                router.push(`/community/${post.id}`);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  const target = event.target as HTMLElement;
+                  if (target.closest("button, a, textarea, input, form, video")) return;
+                  event.preventDefault();
+                  router.push(`/community/${post.id}`);
+                }
+              }}
+            >
               <div className="post-head">
                 <Link className="post-open-author" href={`/community/${post.id}`} aria-label={`View post by ${post.author_name}`}>
                   <span className="avatar">{post.author_name.charAt(0).toUpperCase()}</span>
@@ -506,7 +542,7 @@ export function CommunityFeed() {
                 </button>
                 <button className="reply-trigger" type="button" aria-expanded={activeComments === post.id}
                   onClick={() => void toggleComments(post.id)}>
-                  <MessageCircle size={16} /> REPLIES
+                  <MessageCircle size={16} /> REPLIES ({replyCounts[post.id] ?? comments[post.id]?.length ?? 0})
                 </button>
               </div>
               {activeComments === post.id && (

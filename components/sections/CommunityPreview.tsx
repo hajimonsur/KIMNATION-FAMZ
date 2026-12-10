@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   Heart,
@@ -46,12 +47,14 @@ function formatPreviewTime(value: string) {
 
 export function CommunityPreview() {
   const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
   const [posts, setPosts] = useState<PreviewPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
   const [membership, setMembership] = useState<Membership | null>(null);
   const [liked, setLiked] = useState<string[]>([]);
   const [likeCounts, setLikeCounts] = useState<Record<string, number>>({});
+  const [replyCounts, setReplyCounts] = useState<Record<string, number>>({});
   const [activeComments, setActiveComments] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<string, PreviewComment[]>>({});
   const [commentDraft, setCommentDraft] = useState("");
@@ -69,7 +72,7 @@ export function CommunityPreview() {
         .eq("status", "published").order("created_at", { ascending: false }).limit(3),
     ]);
 
-    // No existing session is normal for public visitors.
+    // A visitor without an account is allowed to browse public community posts.
     if (postsResult.error) {
       console.error("Homepage community preview loading error:", postsResult.error);
       setPosts([]);
@@ -93,8 +96,20 @@ export function CommunityPreview() {
 
     if (rows.length) {
       const ids = rows.map((post) => post.id);
-      const { data: likeRows, error: likesError } = await supabase.from("community_likes")
-        .select("post_id, user_id").in("post_id", ids);
+      const [{ data: likeRows, error: likesError }, { data: commentRows, error: commentsError }] = await Promise.all([
+        supabase.from("community_likes").select("post_id, user_id").in("post_id", ids),
+        supabase.from("community_comments").select("post_id").in("post_id", ids),
+      ]);
+      if (commentsError) {
+        console.error("Community preview comment counts error:", commentsError);
+      } else {
+        const replyTotals: Record<string, number> = {};
+        (commentRows ?? []).forEach((row: { post_id: string }) => {
+          replyTotals[row.post_id] = (replyTotals[row.post_id] ?? 0) + 1;
+        });
+        setReplyCounts(replyTotals);
+      }
+
       if (likesError) {
         console.error("Community preview likes error:", likesError);
       } else {
@@ -113,36 +128,17 @@ export function CommunityPreview() {
 
   useEffect(() => { void loadPosts(); }, [loadPosts]);
 
-  async function ensureGuestSession() {
-    const { data: sessionData } = await supabase.auth.getSession();
-    if (sessionData.session?.user) {
-      setUserId(sessionData.session.user.id);
-      return sessionData.session.user.id;
-    }
-
-    const { data, error } = await supabase.auth.signInAnonymously();
-    if (error) {
-      throw new Error("Guest access is not enabled. Enable Anonymous Sign-Ins in Supabase Authentication settings.");
-    }
-    if (!data.user) throw new Error("A guest session could not be created. Please try again.");
-    setUserId(data.user.id);
-    return data.user.id;
-  }
-
   async function toggleLike(postId: string) {
-    let actorId = userId;
-    try {
-      if (!actorId) actorId = await ensureGuestSession();
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Could not start guest access.");
+    if (!userId || membership?.status !== "active") {
+      setFeedback("Sign in with an approved, active community membership to hype a post.");
       return;
     }
     const alreadyLiked = liked.includes(postId);
     setLiked((current) => alreadyLiked ? current.filter((id) => id !== postId) : [...current, postId]);
     setLikeCounts((current) => ({ ...current, [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? -1 : 1)) }));
     const result = alreadyLiked
-      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", actorId)
-      : await supabase.from("community_likes").insert({ post_id: postId, user_id: actorId });
+      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", userId)
+      : await supabase.from("community_likes").insert({ post_id: postId, user_id: userId });
     if (result.error) {
       setLiked((current) => alreadyLiked ? [...current, postId] : current.filter((id) => id !== postId));
       setLikeCounts((current) => ({ ...current, [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? 1 : -1)) }));
@@ -161,30 +157,28 @@ export function CommunityPreview() {
       .select("id, post_id, author_id, author_name, content, created_at")
       .eq("post_id", postId).order("created_at", { ascending: true });
     if (error) setFeedback(error.message || "Replies could not be loaded.");
-    else setComments((current) => ({ ...current, [postId]: (data ?? []) as PreviewComment[] }));
+    else {
+      const loaded = (data ?? []) as PreviewComment[];
+      setComments((current) => ({ ...current, [postId]: loaded }));
+      setReplyCounts((current) => ({ ...current, [postId]: loaded.length }));
+    }
     setCommentLoading(false);
   }
 
   async function submitComment(postId: string) {
     const content = commentDraft.trim();
-    if (!content || commentSending) return;
-    let actorId = userId;
-    try {
-      if (!actorId) actorId = await ensureGuestSession();
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Could not start guest access.");
-      return;
-    }
+    if (!content || !userId || membership?.status !== "active" || commentSending) return;
     setCommentSending(true);
     const { data, error } = await supabase.from("community_comments").insert({
       post_id: postId,
-      author_id: actorId,
-      author_name: membership?.status === "active" ? membership.display_name : "Guest",
+      author_id: userId,
+      author_name: membership.display_name,
       content,
     }).select("id, post_id, author_id, author_name, content, created_at").single();
     if (error) setFeedback(error.message || "Your reply could not be submitted.");
     else {
       setComments((current) => ({ ...current, [postId]: [...(current[postId] ?? []), data as PreviewComment] }));
+      setReplyCounts((current) => ({ ...current, [postId]: (current[postId] ?? 0) + 1 }));
       setCommentDraft("");
       setFeedback("");
     }
@@ -202,11 +196,14 @@ export function CommunityPreview() {
     setOpenMenu(null);
   }
 
+  const canReply = Boolean(userId && membership?.status === "active");
+
   return (
     <>
       <style jsx>{`
         .community-preview-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),520px)); justify-content:start; gap:16px; }
-        .preview-card { min-width:0; position:relative; }
+        .preview-card { min-width:0; position:relative; cursor:pointer; }
+        .preview-card:focus-visible { outline:2px solid var(--lime); outline-offset:4px; }
         .preview-menu-wrap { margin-left:auto; position:relative; }
         .preview-menu-button { display:grid; place-items:center; width:34px; height:34px; border:1px solid #343438; border-radius:50%; background:#1c1c1f; color:#bbb; cursor:pointer; }
         .preview-menu-panel { position:absolute; top:40px; right:0; z-index:10; min-width:180px; padding:6px; border:1px solid #38383b; border-radius:12px; background:#1a1a1d; box-shadow:0 12px 30px #0009; }
@@ -243,7 +240,26 @@ export function CommunityPreview() {
           ) : posts.length === 0 ? (
             <div className="community-preview-state">The Famz community is getting ready. Approved updates will appear here.</div>
           ) : posts.map((post, index) => (
-            <article className="post-card preview-card" key={post.id}>
+            <article
+              className="post-card preview-card"
+              key={post.id}
+              role="link"
+              tabIndex={0}
+              aria-label={`Open community post by ${post.author_name}`}
+              onClick={(event) => {
+                const target = event.target as HTMLElement;
+                if (target.closest("button, a, textarea, input, form, video")) return;
+                router.push(`/community/${post.id}`);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  const target = event.target as HTMLElement;
+                  if (target.closest("button, a, textarea, input, form, video")) return;
+                  event.preventDefault();
+                  router.push(`/community/${post.id}`);
+                }
+              }}
+            >
               <div className="post-head">
                 <span className="avatar">{post.author_name.charAt(0).toUpperCase()}</span>
                 <div><b>{post.author_name}</b><small>{post.chapter || "KIMNATION FAMZ"} · {formatPreviewTime(post.created_at)}</small></div>
@@ -260,11 +276,11 @@ export function CommunityPreview() {
               {post.media_url ? <div className="preview-media">{post.media_type === "video" ? <video src={post.media_url} controls preload="metadata" /> : <img src={post.media_url} alt={`Community update by ${post.author_name}`} />}</div> : <div className={`post-art art-${(index % 3) + 1}`}><span>{index === 0 ? "FAMZ MOMENT" : index === 1 ? "LAGOS ENERGY" : "ONE CREW. ONE VIBE."}</span></div>}
               <div className="preview-actions">
                 <button type="button" className={liked.includes(post.id) ? "is-liked" : ""} aria-pressed={liked.includes(post.id)} onClick={() => void toggleLike(post.id)}><Heart size={16} fill={liked.includes(post.id) ? "currentColor" : "none"}/>{likeCounts[post.id] ?? 0} HYPE</button>
-                <button type="button" aria-expanded={activeComments === post.id} onClick={() => void toggleComments(post.id)}><MessageCircle size={16}/> REPLIES ({comments[post.id]?.length ?? 0})</button>
+                <button type="button" aria-expanded={activeComments === post.id} onClick={() => void toggleComments(post.id)}><MessageCircle size={16}/> REPLIES ({replyCounts[post.id] ?? comments[post.id]?.length ?? 0})</button>
               </div>
               {activeComments === post.id && <div className="preview-comments">
                 {commentLoading ? <p className="preview-feedback">Loading replies…</p> : <div className="preview-comment-list">{(comments[post.id] ?? []).length ? comments[post.id].map((comment) => <div className="preview-comment" key={comment.id}><strong>{comment.author_name}</strong><p>{comment.content}</p></div>) : <p className="preview-feedback">No replies yet. Start the conversation.</p>}</div>}
-                <form className="preview-comment-form" onSubmit={(event) => { event.preventDefault(); void submitComment(post.id); }}><textarea value={commentDraft} maxLength={1000} rows={2} onChange={(event) => setCommentDraft(event.target.value)} placeholder={membership?.status === "active" ? "Write a reply…" : "Reply as Guest…"} aria-label="Write a reply"/><button type="submit" disabled={!commentDraft.trim() || commentSending} aria-label="Send reply">{commentSending ? <Loader2 size={16} className="spin"/> : <Send size={16}/>}</button></form>{membership?.status !== "active" && <p className="preview-feedback">Your reply will appear as Guest. Only approved members can publish posts.</p>}
+                {canReply ? <form className="preview-comment-form" onSubmit={(event) => { event.preventDefault(); void submitComment(post.id); }}><textarea value={commentDraft} maxLength={1000} rows={2} onChange={(event) => setCommentDraft(event.target.value)} placeholder="Write a reply…" aria-label="Write a reply"/><button type="submit" disabled={!commentDraft.trim() || commentSending} aria-label="Send reply">{commentSending ? <Loader2 size={16} className="spin"/> : <Send size={16}/>}</button></form> : <p className="preview-feedback">Sign in with an approved community membership to reply.</p>}
               </div>}
             </article>
           ))}
