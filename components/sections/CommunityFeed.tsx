@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Heart, MessageCircle, Send, Loader2, LogIn, MoreHorizontal,
-  Copy, X, RefreshCw,
+  Copy, X, RefreshCw, ImagePlus,
 } from "lucide-react";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { PageIntro } from "@/components/ui/PageIntro";
 
@@ -62,6 +63,41 @@ export function CommunityFeed() {
   const [commentLoading, setCommentLoading] = useState(false);
   const [commentSending, setCommentSending] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const [mediaPreview, setMediaPreview] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+  const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+
+  function chooseMedia(file?: File) {
+    if (!file) return;
+    const isImage = file.type.startsWith("image/");
+    const isVideo = file.type.startsWith("video/");
+    if (!isImage && !isVideo) {
+      setError("Choose an image or video file.");
+      return;
+    }
+    if (isImage && file.size > MAX_IMAGE_BYTES) {
+      setError("Images must be 10 MB or smaller.");
+      return;
+    }
+    if (isVideo && file.size > MAX_VIDEO_BYTES) {
+      setError("Videos must be 100 MB or smaller.");
+      return;
+    }
+    if (mediaPreview) URL.revokeObjectURL(mediaPreview);
+    setError("");
+    setMediaFile(file);
+    setMediaPreview(URL.createObjectURL(file));
+  }
+
+  function clearMedia() {
+    if (mediaPreview) URL.revokeObjectURL(mediaPreview);
+    setMediaFile(null);
+    setMediaPreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
 
   const loadFeed = useCallback(async () => {
     setLoading(true);
@@ -126,26 +162,61 @@ export function CommunityFeed() {
 
   async function publish() {
     const content = draft.trim();
-    if (!content || posting) return;
+    if ((!content && !mediaFile) || posting) return;
     if (!userId || membership?.status !== "active") {
       setError("You need an approved, active community membership to post.");
       return;
     }
+
     setPosting(true);
     setError("");
     setNotice("");
+    let uploadedPath: string | null = null;
+
     try {
+      let mediaUrl: string | null = null;
+      let mediaType: "image" | "video" | null = null;
+
+      if (mediaFile) {
+        const extension = mediaFile.name.split(".").pop()?.toLowerCase()
+          || (mediaFile.type === "image/png" ? "png" : "bin");
+        uploadedPath = `${userId}/${crypto.randomUUID()}.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from("community-media")
+          .upload(uploadedPath, mediaFile, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: mediaFile.type,
+          });
+        if (uploadError) throw uploadError;
+
+        const { data: publicUrl } = supabase.storage
+          .from("community-media")
+          .getPublicUrl(uploadedPath);
+        mediaUrl = publicUrl.publicUrl;
+        mediaType = mediaFile.type.startsWith("video/") ? "video" : "image";
+      }
+
       const { error: insertError } = await supabase.from("community_posts").insert({
         author_id: userId,
         author_name: membership.display_name,
         chapter: membership.chapter,
-        content,
+        content: content || (mediaType === "video"
+          ? "Shared a video with the Famz."
+          : "Shared a photo with the Famz."),
+        media_url: mediaUrl,
+        media_type: mediaType,
         status: "pending",
       });
       if (insertError) throw insertError;
+
       setDraft("");
+      clearMedia();
       setNotice("Your update has been submitted. It will appear in the feed after admin approval.");
     } catch (err) {
+      if (uploadedPath) {
+        await supabase.storage.from("community-media").remove([uploadedPath]);
+      }
       console.error("Community post submission error:", err);
       setError(err && typeof err === "object" && "message" in err
         ? String(err.message)
@@ -246,7 +317,7 @@ export function CommunityFeed() {
 
   async function copyPost(postId: string) {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/community#post-${postId}`);
+      await navigator.clipboard.writeText(`${window.location.origin}/community/${postId}`);
       setNotice("Post link copied.");
     } catch {
       setError("Could not copy the post link on this browser.");
@@ -265,11 +336,24 @@ export function CommunityFeed() {
         .feed-feedback.success { color: #c7ff00; background: rgba(199,255,0,.09); }
         .feed-gate { margin: 8px 0 0; color: #999; font-size: 11px; line-height: 1.6; }
         .feed-submit:disabled { opacity: .55; cursor: not-allowed; }
+        .media-picker-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; }
+        .media-pick { display:inline-flex; align-items:center; gap:7px; padding:9px 12px; border:1px solid #39393d; border-radius:9px; color:#d5ff59; background:#171719; font-size:11px; cursor:pointer; }
+        .media-pick:disabled { opacity:.5; cursor:not-allowed; }
+        .media-hint { color:#888; font-size:10px; }
+        .media-preview { position:relative; width:min(100%,280px); margin-top:12px; overflow:hidden; border:1px solid #333; border-radius:12px; background:#080808; }
+        .media-preview img, .media-preview video { display:block; width:100%; max-height:220px; object-fit:contain; }
+        .media-remove { position:absolute; top:7px; right:7px; display:grid; place-items:center; width:28px; height:28px; border:0; border-radius:50%; color:#fff; background:rgba(0,0,0,.75); cursor:pointer; }
         .feed-loading, .feed-empty { padding: 38px 18px; color: #999; text-align: center; font-size: 13px; }
         .feed-loading :global(svg) { margin: 0 auto 10px; color: #c7ff00; }
         .feed-media { max-width: 100%; max-height: 420px; margin: 14px 0; overflow: hidden; border-radius: 12px; background: #090909; }
         .feed-media img, .feed-media video { display: block; width: 100%; max-height: 420px; object-fit: contain; }
         .feed-post { min-width: 0; overflow-wrap: anywhere; }
+        .post-open-author { display: inline-flex; align-items: center; gap: 11px; min-width: 0; color: inherit; text-decoration: none; }
+        .post-author-copy { display: grid; gap: 3px; min-width: 0; }
+        .post-open-author:hover b, .post-open-content:hover .post-view-link { color: var(--lime); }
+        .post-open-content { display: block; color: inherit; text-decoration: none; }
+        .post-open-content > p { white-space: pre-wrap; }
+        .post-view-link { display: inline-block; margin: 2px 0 5px; color: #999; font-size: 11px; font-weight: 700; letter-spacing: .03em; transition: color .2s ease; }
         .post-head { position: relative; }
         .post-menu-button { margin-left: auto; display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #343438; border-radius: 50%; background: #1c1c1f; color: #bbb; cursor: pointer; }
         .post-menu-panel { position: absolute; top: 42px; right: 0; z-index: 5; min-width: 170px; padding: 6px; border: 1px solid #38383b; border-radius: 12px; background: #1a1a1d; box-shadow: 0 12px 30px #0009; }
@@ -324,10 +408,30 @@ export function CommunityFeed() {
               <textarea value={draft} onChange={(event) => setDraft(event.target.value.slice(0, 3000))}
                 placeholder={canPost ? "Drop a dance update for the Famz..." : "Join and get approved to post with the Famz..."}
                 maxLength={3000} disabled={!canPost || posting} />
+              <input ref={fileInputRef} type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                hidden onChange={(event) => chooseMedia(event.target.files?.[0])}
+                disabled={!canPost || posting} />
+              <div className="media-picker-row">
+                <button className="media-pick" type="button"
+                  onClick={() => fileInputRef.current?.click()} disabled={!canPost || posting}>
+                  <ImagePlus size={15} /> Add photo or video
+                </button>
+                <span className="media-hint">Images up to 10 MB · Videos up to 100 MB</span>
+              </div>
+              {mediaPreview && mediaFile && (
+                <div className="media-preview">
+                  {mediaFile.type.startsWith("video/")
+                    ? <video src={mediaPreview} controls />
+                    : <img src={mediaPreview} alt="Selected community upload preview" />}
+                  <button className="media-remove" type="button" onClick={clearMedia}
+                    aria-label="Remove selected media"><X size={15} /></button>
+                </div>
+              )}
               <div className="composer-actions">
                 <span>{draft.length}/3000 characters</span>
                 <button className="feed-submit" type="button" onClick={publish}
-                  disabled={!canPost || !draft.trim() || posting}>
+                  disabled={!canPost || (!draft.trim() && !mediaFile) || posting}>
                   {posting ? <Loader2 size={15} className="spin" /> : <Send size={15} />}
                   {posting ? "Submitting..." : "Submit for review"}
                 </button>
@@ -349,11 +453,13 @@ export function CommunityFeed() {
           ) : items.map((post) => (
             <article className="feed-post" id={`post-${post.id}`} key={post.id}>
               <div className="post-head">
-                <span className="avatar">{post.author_name.charAt(0).toUpperCase()}</span>
-                <div>
-                  <b>{post.author_name}</b>
-                  <small>{post.chapter || "KIMNATION FAMZ"} · {formatPostTime(post.created_at)}</small>
-                </div>
+                <Link className="post-open-author" href={`/community/${post.id}`} aria-label={`View post by ${post.author_name}`}>
+                  <span className="avatar">{post.author_name.charAt(0).toUpperCase()}</span>
+                  <span className="post-author-copy">
+                    <b>{post.author_name}</b>
+                    <small>{post.chapter || "KIMNATION FAMZ"} · {formatPostTime(post.created_at)}</small>
+                  </span>
+                </Link>
                 <button className="post-menu-button" type="button" aria-label="Post options"
                   aria-expanded={openMenu === post.id}
                   onClick={() => setOpenMenu((current) => current === post.id ? null : post.id)}>
@@ -366,14 +472,17 @@ export function CommunityFeed() {
                   </div>
                 )}
               </div>
-              <p>{post.content}</p>
-              {post.media_url && (
-                <div className="feed-media">
-                  {post.media_type === "video" ? <video src={post.media_url} controls preload="metadata" />
-                    : post.media_type === "image" ? <img src={post.media_url} alt={`Community post by ${post.author_name}`} />
-                    : <a href={post.media_url} target="_blank" rel="noreferrer">View attachment</a>}
-                </div>
-              )}
+              <Link className="post-open-content" href={`/community/${post.id}`} aria-label="Open full post and replies">
+                <p>{post.content}</p>
+                {post.media_url && (
+                  <div className="feed-media">
+                    {post.media_type === "video" ? <video src={post.media_url} controls preload="metadata" />
+                      : post.media_type === "image" ? <img src={post.media_url} alt={`Community post by ${post.author_name}`} />
+                      : <span>View attachment</span>}
+                  </div>
+                )}
+                <span className="post-view-link">View post &amp; all replies →</span>
+              </Link>
               <div className="post-actions feed-post-actions">
                 <button type="button" className={liked.includes(post.id) ? "is-liked" : ""}
                   aria-pressed={liked.includes(post.id)} onClick={() => void toggleLike(post.id)}>
