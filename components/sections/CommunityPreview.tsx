@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { getCommunityDeviceId } from "@/lib/community-device";
 import { SectionHeading } from "../ui/SectionHeading";
 
 type PreviewPost = {
@@ -61,6 +62,7 @@ export function CommunityPreview() {
   const [loading, setLoading] = useState(true);
 
   const [userId, setUserId] = useState<string | null>(null);
+  const [deviceId, setDeviceId] = useState<string | null>(null);
   const [membership, setMembership] = useState<Membership | null>(null);
 
   const [liked, setLiked] = useState<string[]>([]);
@@ -110,6 +112,8 @@ export function CommunityPreview() {
 
     const rows = (postsResult.data ?? []) as PreviewPost[];
     const user = authResult.data.session?.user ?? null;
+    const currentDeviceId = getCommunityDeviceId();
+    setDeviceId(currentDeviceId);
 
     setPosts(rows);
     setUserId(user?.id ?? null);
@@ -140,7 +144,7 @@ export function CommunityPreview() {
       ] = await Promise.all([
         supabase
           .from("community_likes")
-          .select("post_id, user_id")
+          .select("post_id, user_id, device_id")
           .in("post_id", ids),
 
         supabase
@@ -169,10 +173,10 @@ export function CommunityPreview() {
         const mine: string[] = [];
 
         (likeRows ?? []).forEach(
-          (row: { post_id: string; user_id: string }) => {
+          (row: { post_id: string; user_id: string; device_id: string | null }) => {
             counts[row.post_id] = (counts[row.post_id] ?? 0) + 1;
 
-            if (user && row.user_id === user.id) {
+            if (row.device_id === currentDeviceId || (user && row.user_id === user.id)) {
               mine.push(row.post_id);
             }
           },
@@ -243,6 +247,8 @@ export function CommunityPreview() {
       return;
     }
 
+    const currentDeviceId = deviceId ?? getCommunityDeviceId();
+    setDeviceId(currentDeviceId);
     const alreadyLiked = liked.includes(postId);
 
     // Optimistic update.
@@ -257,18 +263,13 @@ export function CommunityPreview() {
       [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? -1 : 1)),
     }));
 
-    const result = alreadyLiked
-      ? await supabase
-          .from("community_likes")
-          .delete()
-          .eq("post_id", postId)
-          .eq("user_id", actorId)
-      : await supabase.from("community_likes").insert({
-          post_id: postId,
-          user_id: actorId,
-        });
+    const result = await supabase.rpc("toggle_community_hype", {
+      p_post_id: postId,
+      p_device_id: currentDeviceId,
+      p_action: alreadyLiked ? "remove" : "add",
+    });
 
-    if (result.error) {
+    if (result.error || !result.data?.success) {
       // Restore the previous state if the database rejects the action.
       setLiked((current) =>
         alreadyLiked
@@ -282,7 +283,7 @@ export function CommunityPreview() {
       }));
 
       setFeedback(
-        result.error.message ||
+        result.error?.message || result.data?.message ||
           "Your hype could not be saved. Please try again.",
       );
     } else {

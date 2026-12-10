@@ -8,6 +8,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { getCommunityDeviceId } from "@/lib/community-device";
 import { PageIntro } from "@/components/ui/PageIntro";
 
 type Membership = {
@@ -52,6 +53,7 @@ export function CommunityFeed() {
   const [items, setItems] = useState<CommunityPost[]>([]);
   const [membership, setMembership] = useState<Membership | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+  const [deviceId, setDeviceId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [posting, setPosting] = useState(false);
@@ -117,6 +119,8 @@ export function CommunityFeed() {
       if (postsResult.error) throw postsResult.error;
 
       const user = authResult.data.session?.user ?? null;
+      const currentDeviceId = getCommunityDeviceId();
+      setDeviceId(currentDeviceId);
       setUserId(user?.id ?? null);
       if (user) {
         const { data: member, error: memberError } = await supabase
@@ -136,7 +140,7 @@ export function CommunityFeed() {
       if (posts.length) {
         const ids = posts.map((post) => post.id);
         const [{ data: likeRows, error: likesError }, { data: commentRows, error: commentsError }] = await Promise.all([
-          supabase.from("community_likes").select("post_id, user_id").in("post_id", ids),
+          supabase.from("community_likes").select("post_id, user_id, device_id").in("post_id", ids),
           supabase.from("community_comments").select("post_id").in("post_id", ids),
         ]);
         if (likesError) throw likesError;
@@ -149,9 +153,9 @@ export function CommunityFeed() {
 
         const counts: Record<string, number> = {};
         const mine: string[] = [];
-        (likeRows ?? []).forEach((row: { post_id: string; user_id: string }) => {
+        (likeRows ?? []).forEach((row: { post_id: string; user_id: string; device_id: string | null }) => {
           counts[row.post_id] = (counts[row.post_id] ?? 0) + 1;
-          if (user && row.user_id === user.id) mine.push(row.post_id);
+          if (row.device_id === currentDeviceId || (user && row.user_id === user.id)) mine.push(row.post_id);
         });
         setLikeCounts(counts);
         setLiked(mine);
@@ -265,16 +269,20 @@ export function CommunityFeed() {
       ...current,
       [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? -1 : 1)),
     }));
-    const result = alreadyLiked
-      ? await supabase.from("community_likes").delete().eq("post_id", postId).eq("user_id", actorId)
-      : await supabase.from("community_likes").insert({ post_id: postId, user_id: actorId });
-    if (result.error) {
+    const currentDeviceId = deviceId ?? getCommunityDeviceId();
+    setDeviceId(currentDeviceId);
+    const result = await supabase.rpc("toggle_community_hype", {
+      p_post_id: postId,
+      p_device_id: currentDeviceId,
+      p_action: alreadyLiked ? "remove" : "add",
+    });
+    if (result.error || !result.data?.success) {
       setLiked((current) => alreadyLiked ? [...current, postId] : current.filter((id) => id !== postId));
       setLikeCounts((current) => ({
         ...current,
         [postId]: Math.max(0, (current[postId] ?? 0) + (alreadyLiked ? 1 : -1)),
       }));
-      setError(result.error.message);
+      setError(result.error?.message || result.data?.message || "Your HYPE could not be saved.");
     }
   }
 

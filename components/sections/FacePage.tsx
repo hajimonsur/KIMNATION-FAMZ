@@ -13,6 +13,11 @@ export function FacePage() {
   const [choice, setChoice] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [voteLoading, setVoteLoading] = useState(false);
+  const [voteMessage, setVoteMessage] = useState("");
+  const [voteCounts, setVoteCounts] = useState<Record<string, number>>({});
+  const [totalVotes, setTotalVotes] = useState(0);
+  const [hasVoted, setHasVoted] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -20,7 +25,7 @@ export function FacePage() {
     async function load() {
       const supabase = createClient();
 
-      const [crewResult, settingsResult, nomineesResult] = await Promise.all([
+      const [crewResult, settingsResult, nomineesResult, totalsResult] = await Promise.all([
         supabase
           .from("crew_members")
           .select("*")
@@ -32,6 +37,7 @@ export function FacePage() {
           .select("member_id,crew_members(*)")
           .eq("is_active", true)
           .order("display_order"),
+        supabase.rpc("get_face_of_week_vote_totals"),
       ]);
 
       if (!active) return;
@@ -52,6 +58,46 @@ export function FacePage() {
       );
 
       setSettings(faceSettings);
+
+      const counts: Record<string, number> = {};
+      (totalsResult.data ?? []).forEach((row: { nominee_id: string; vote_count: number | string }) => {
+        counts[row.nominee_id] = Number(row.vote_count);
+      });
+      setVoteCounts(counts);
+      setTotalVotes(Object.values(counts).reduce((sum, count) => sum + count, 0));
+
+      // Anonymous Supabase identity persists with this browser profile. The
+      // device ID adds a second uniqueness check in the database.
+      const { data: sessionData } = await supabase.auth.getSession();
+      let voterId = sessionData.session?.user.id ?? null;
+      if (!voterId) {
+        const { data: anonymousData, error: anonymousError } =
+          await supabase.auth.signInAnonymously();
+        if (anonymousError) {
+          setVoteMessage("Voting is temporarily unavailable. Please try again later.");
+        } else {
+          voterId = anonymousData.user?.id ?? null;
+        }
+      }
+
+      if (voterId) {
+        const deviceKey = "kimnation.face-of-week.device-id";
+        let deviceId = window.localStorage.getItem(deviceKey);
+        if (!deviceId) {
+          deviceId = window.crypto.randomUUID();
+          window.localStorage.setItem(deviceKey, deviceId);
+        }
+        const { data: myVote } = await supabase.rpc("get_my_face_of_week_vote", {
+          p_device_id: deviceId,
+        });
+        if (myVote?.length) {
+          setHasVoted(true);
+          setChoice(myVote[0].nominee_id);
+          setSubmitted(true);
+          setVoteMessage("Your device has already voted this week.");
+        }
+      }
+
       setLoading(false);
     }
 
@@ -98,7 +144,7 @@ export function FacePage() {
           </div>
 
           <div className="vote-summary">
-            <b>{settings.vote_count.toLocaleString()}</b>
+            <b>{totalVotes.toLocaleString()}</b>
             <span>{settings.vote_label}</span>
             <p>{featured.role}</p>
           </div>
@@ -118,6 +164,7 @@ export function FacePage() {
                 name="nominee"
                 value={member.id}
                 checked={choice === member.id}
+                disabled={hasVoted}
                 onChange={() => {
                   setChoice(member.id);
                   setSubmitted(false);
@@ -147,23 +194,73 @@ export function FacePage() {
 
           <button
             className="primary-cta full"
-            disabled={!choice || submitted}
-            onClick={() => setSubmitted(true)}
+            disabled={!choice || submitted || voteLoading || hasVoted}
+            onClick={async () => {
+              setVoteLoading(true);
+              setVoteMessage("");
+              try {
+                const supabase = createClient();
+                const { data: sessionData } = await supabase.auth.getSession();
+                let voterId = sessionData.session?.user.id ?? null;
+
+                if (!voterId) {
+                  const { data, error } = await supabase.auth.signInAnonymously();
+                  if (error) throw error;
+                  voterId = data.user?.id ?? null;
+                }
+                if (!voterId) throw new Error("Could not establish a voting identity.");
+
+                const deviceKey = "kimnation.face-of-week.device-id";
+                let deviceId = window.localStorage.getItem(deviceKey);
+                if (!deviceId) {
+                  deviceId = window.crypto.randomUUID();
+                  window.localStorage.setItem(deviceKey, deviceId);
+                }
+
+                const { data, error } = await supabase.rpc("cast_face_of_week_vote", {
+                  p_nominee_id: choice,
+                  p_device_id: deviceId,
+                });
+                if (error) throw error;
+                if (!data?.success) {
+                  setHasVoted(true);
+                  setSubmitted(true);
+                  throw new Error(data?.message || "Your vote could not be recorded.");
+                }
+
+                setHasVoted(true);
+                setSubmitted(true);
+                setVoteMessage("Your vote has been recorded. You can vote again next week.");
+                setVoteCounts((current) => ({
+                  ...current,
+                  [choice]: (current[choice] ?? 0) + 1,
+                }));
+                setTotalVotes((current) => current + 1);
+              } catch (error) {
+                setVoteMessage(
+                  error instanceof Error
+                    ? error.message
+                    : "Could not submit your vote. Please try again.",
+                );
+              } finally {
+                setVoteLoading(false);
+              }
+            }}
           >
             <Vote size={17} />
-            {submitted ? "Demo vote recorded" : "Submit demo vote"}
+            {voteLoading ? "Recording vote…" : hasVoted ? "Vote already recorded" : "Submit vote"}
           </button>
 
-          {submitted && (
-            <p className="success-note">
-              <CheckCircle2 size={16} />
-              Your selection is stored in this preview only.
+          {voteMessage && (
+            <p className={hasVoted ? "success-note" : "brand-feedback error"}>
+              {hasVoted && <CheckCircle2 size={16} />}
+              {voteMessage}
             </p>
           )}
 
           <small className="muted">
-            Demo voting only. Production voting will require member
-            authentication and server-side vote limits.
+            One vote per device each voting week. Votes are checked and recorded
+            in Supabase, not just in this browser.
           </small>
         </div>
       </section>
