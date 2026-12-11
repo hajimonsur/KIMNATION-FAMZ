@@ -1584,6 +1584,30 @@ button:disabled {
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #45454a #111113;
+}
+
+.admin-sidebar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.admin-sidebar::-webkit-scrollbar-track {
+  background: #111113;
+}
+
+.admin-sidebar::-webkit-scrollbar-thumb {
+  background: #45454a;
+  border-radius: 999px;
+}
+
+.admin-sidebar::-webkit-scrollbar-thumb:hover {
+  background: #66666d;
 }
 .admin-brand {
   display: flex;
@@ -2229,6 +2253,8 @@ button:disabled {
   .admin-sidebar {
     position: relative;
     height: auto;
+    max-height: none;
+    overflow: visible;
     padding: 12px;
     display: grid;
     grid-template-columns: repeat(2, 1fr);
