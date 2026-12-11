@@ -19,6 +19,13 @@ export function FacePage() {
   const [totalVotes, setTotalVotes] = useState(0);
   const [hasVoted, setHasVoted] = useState(false);
 
+  const now = Date.now();
+  const votingOpen = Boolean(
+    settings?.is_voting_open &&
+    (!settings.voting_starts_at || new Date(settings.voting_starts_at).getTime() <= now) &&
+    (!settings.voting_ends_at || new Date(settings.voting_ends_at).getTime() > now),
+  );
+
   useEffect(() => {
     let active = true;
 
@@ -144,6 +151,7 @@ export function FacePage() {
           </div>
 
           <div className="vote-summary">
+            <small>{settings.week_label}</small>
             <b>{totalVotes.toLocaleString()}</b>
             <span>{settings.vote_label}</span>
             <p>{featured.role}</p>
@@ -151,8 +159,15 @@ export function FacePage() {
         </div>
 
         <div className="vote-panel">
-          <span className="eyebrow">VOTE NEXT WEEK&apos;S FACE</span>
-          <h2>Who owns the spotlight?</h2>
+          <span className="eyebrow">{settings.voting_eyebrow}</span>
+          <h2>{settings.voting_heading}</h2>
+          <p className="muted">
+            {votingOpen ? settings.voting_open_message : settings.voting_closed_message}
+          </p>
+
+          {members.length === 0 && (
+            <p className="muted">There are no active nominees at the moment. Please check back soon.</p>
+          )}
 
           {members.map((member) => (
             <label
@@ -164,7 +179,7 @@ export function FacePage() {
                 name="nominee"
                 value={member.id}
                 checked={choice === member.id}
-                disabled={hasVoted}
+                disabled={hasVoted || !votingOpen}
                 onChange={() => {
                   setChoice(member.id);
                   setSubmitted(false);
@@ -194,7 +209,7 @@ export function FacePage() {
 
           <button
             className="primary-cta full"
-            disabled={!choice || submitted || voteLoading || hasVoted}
+            disabled={!choice || submitted || voteLoading || hasVoted || !votingOpen}
             onClick={async () => {
               setVoteLoading(true);
               setVoteMessage("");
@@ -223,9 +238,12 @@ export function FacePage() {
                 });
                 if (error) throw error;
                 if (!data?.success) {
-                  setHasVoted(true);
-                  setSubmitted(true);
-                  throw new Error(data?.message || "Your vote could not be recorded.");
+                  const message = data?.message || "Your vote could not be recorded.";
+                  if (message.toLowerCase().includes("already been recorded")) {
+                    setHasVoted(true);
+                    setSubmitted(true);
+                  }
+                  throw new Error(message);
                 }
 
                 setHasVoted(true);
@@ -248,7 +266,13 @@ export function FacePage() {
             }}
           >
             <Vote size={17} />
-            {voteLoading ? "Recording vote…" : hasVoted ? "Vote already recorded" : "Submit vote"}
+            {voteLoading
+              ? "Recording vote…"
+              : hasVoted
+                ? "Vote already recorded"
+                : !votingOpen
+                  ? "Voting closed"
+                  : "Submit vote"}
           </button>
 
           {voteMessage && (
@@ -261,6 +285,9 @@ export function FacePage() {
           <small className="muted">
             One vote per device each voting week. Votes are checked and recorded
             in Supabase, not just in this browser.
+            {settings.voting_ends_at
+              ? ` Voting closes ${new Date(settings.voting_ends_at).toLocaleString()}.`
+              : ""}
           </small>
         </div>
       </section>

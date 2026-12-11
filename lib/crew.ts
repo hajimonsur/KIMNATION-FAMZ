@@ -26,6 +26,13 @@ export type FaceSettings = {
   page_title: string;
   page_accent: string;
   page_description: string;
+  voting_eyebrow: string;
+  voting_heading: string;
+  voting_open_message: string;
+  voting_closed_message: string;
+  is_voting_open: boolean;
+  voting_starts_at: string | null;
+  voting_ends_at: string | null;
 };
 
 export const DEFAULT_FACE_SETTINGS: FaceSettings = {
@@ -34,7 +41,7 @@ export const DEFAULT_FACE_SETTINGS: FaceSettings = {
   week_label: "WEEK 48 WINNER",
   winner_badge: "🏆 WEEK 48 WINNER",
   vote_count: 1420,
-  vote_label: "DEMO VOTES RECEIVED",
+  vote_label: "VOTES RECEIVED",
   spotlight_label: "FAMZ SPOTLIGHT",
   caption_label: "THIS WEEK'S FACE",
   page_eyebrow: "WEEKLY ROTATION · COMMUNITY VOTE",
@@ -42,6 +49,13 @@ export const DEFAULT_FACE_SETTINGS: FaceSettings = {
   page_accent: "THE WEEK.",
   page_description:
     "One dancer. One spotlight. The Famz decides who owns the moment.",
+  voting_eyebrow: "VOTE NEXT WEEK'S FACE",
+  voting_heading: "Who owns the spotlight?",
+  voting_open_message: "Cast your vote for this week's Face of the Week.",
+  voting_closed_message: "Voting is currently closed. Check back for the next round.",
+  is_voting_open: true,
+  voting_starts_at: null,
+  voting_ends_at: null,
 };
 
 export async function getCrewMembers(): Promise<CrewMember[]> {
@@ -127,5 +141,22 @@ export async function getFaceNominees(): Promise<CrewMember[]> {
     const members = await getCrewMembers();
     const { featured } = await getFeaturedDancer();
     return members.filter((member) => member.id !== featured?.id);
+  }
+}
+
+
+export async function getCurrentFaceVoteTotal(): Promise<number> {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_face_of_week_vote_totals");
+    if (error) throw error;
+    return (data ?? []).reduce(
+      (total: number, row: { vote_count: number | string }) =>
+        total + Number(row.vote_count),
+      0,
+    );
+  } catch (error) {
+    console.error("Could not load Face of the Week vote totals:", error);
+    return 0;
   }
 }

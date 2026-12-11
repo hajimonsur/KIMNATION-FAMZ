@@ -11,7 +11,7 @@ const defaults: FaceSettings = {
   week_label: "WEEK 48 WINNER",
   winner_badge: "🏆 WEEK 48 WINNER",
   vote_count: 1420,
-  vote_label: "DEMO VOTES RECEIVED",
+  vote_label: "VOTES RECEIVED",
   spotlight_label: "FAMZ SPOTLIGHT",
   caption_label: "THIS WEEK'S FACE",
   page_eyebrow: "WEEKLY ROTATION · COMMUNITY VOTE",
@@ -19,7 +19,26 @@ const defaults: FaceSettings = {
   page_accent: "THE WEEK.",
   page_description:
     "One dancer. One spotlight. The Famz decides who owns the moment.",
+  voting_eyebrow: "VOTE NEXT WEEK'S FACE",
+  voting_heading: "Who owns the spotlight?",
+  voting_open_message: "Cast your vote for this week's Face of the Week.",
+  voting_closed_message: "Voting is currently closed. Check back for the next round.",
+  is_voting_open: true,
+  voting_starts_at: null,
+  voting_ends_at: null,
 };
+
+function toDateTimeLocal(value: string | null | undefined) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const offset = date.getTimezoneOffset();
+  return new Date(date.getTime() - offset * 60_000).toISOString().slice(0, 16);
+}
+
+function fromDateTimeLocal(value: string) {
+  return value ? new Date(value).toISOString() : null;
+}
 
 export function FaceVotingManager() {
   const supabase = createClient();
@@ -91,6 +110,15 @@ export function FaceVotingManager() {
     setError("");
 
     try {
+      if (
+        settings.voting_starts_at &&
+        settings.voting_ends_at &&
+        new Date(settings.voting_starts_at).getTime() >=
+          new Date(settings.voting_ends_at).getTime()
+      ) {
+        throw new Error("Voting closing time must be later than the opening time.");
+      }
+
       const { error: settingsError } = await supabase
         .from("face_of_week_settings")
         .upsert(
@@ -233,15 +261,6 @@ export function FaceVotingManager() {
                 />
               </label>
 
-              <label className="homepage-editor-field">
-                <span>Displayed vote count</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={settings.vote_count}
-                  onChange={(e) => update("vote_count", Number(e.target.value))}
-                />
-              </label>
 
               <label className="homepage-editor-field">
                 <span>Vote count label</span>
@@ -316,6 +335,73 @@ export function FaceVotingManager() {
           <section className="homepage-editor-card">
             <div className="homepage-editor-card-heading">
               <div>
+                <h2>Voting controls</h2>
+                <p>Control whether visitors can vote and customise the voting panel.</p>
+              </div>
+            </div>
+
+            <label className="homepage-section-toggle">
+              <input
+                type="checkbox"
+                checked={settings.is_voting_open}
+                onChange={(e) => update("is_voting_open", e.target.checked)}
+              />
+              <span>Voting is open</span>
+            </label>
+
+            <div className="homepage-editor-fields">
+              <label className="homepage-editor-field">
+                <span>Voting opens</span>
+                <input
+                  type="datetime-local"
+                  value={toDateTimeLocal(settings.voting_starts_at)}
+                  onChange={(e) => update("voting_starts_at", fromDateTimeLocal(e.target.value))}
+                />
+              </label>
+              <label className="homepage-editor-field">
+                <span>Voting closes</span>
+                <input
+                  type="datetime-local"
+                  value={toDateTimeLocal(settings.voting_ends_at)}
+                  onChange={(e) => update("voting_ends_at", fromDateTimeLocal(e.target.value))}
+                />
+              </label>
+              <label className="homepage-editor-field">
+                <span>Voting eyebrow</span>
+                <input
+                  value={settings.voting_eyebrow}
+                  onChange={(e) => update("voting_eyebrow", e.target.value)}
+                />
+              </label>
+              <label className="homepage-editor-field">
+                <span>Voting heading</span>
+                <input
+                  value={settings.voting_heading}
+                  onChange={(e) => update("voting_heading", e.target.value)}
+                />
+              </label>
+              <label className="homepage-editor-field">
+                <span>Open message</span>
+                <textarea
+                  rows={2}
+                  value={settings.voting_open_message}
+                  onChange={(e) => update("voting_open_message", e.target.value)}
+                />
+              </label>
+              <label className="homepage-editor-field">
+                <span>Closed message</span>
+                <textarea
+                  rows={2}
+                  value={settings.voting_closed_message}
+                  onChange={(e) => update("voting_closed_message", e.target.value)}
+                />
+              </label>
+            </div>
+          </section>
+
+          <section className="homepage-editor-card">
+            <div className="homepage-editor-card-heading">
+              <div>
                 <h2>Next week's nominees</h2>
                 <p>
                   Select the crew members visitors can choose from. The current
@@ -359,8 +445,8 @@ export function FaceVotingManager() {
           </div>
 
           <p className="admin-disclaimer">
-            Vote counts are manually managed display figures. The current voting
-            interface remains a demo and does not collect production votes.
+            Vote totals are calculated from recorded Supabase votes. Device-level
+            duplicate protection remains enforced by the database.
           </p>
         </>
       )}

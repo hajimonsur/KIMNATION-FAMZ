@@ -1,12 +1,22 @@
 import Link from "next/link";
 import { ArrowUpRight, Vote } from "lucide-react";
 import { SectionHeading } from "../ui/SectionHeading";
-import { getFeaturedDancer } from "@/lib/crew";
+import { getCurrentFaceVoteTotal, getFeaturedDancer } from "@/lib/crew";
 
 export async function FaceOfWeek() {
-  const { featured, settings } = await getFeaturedDancer();
+  const [{ featured, settings }, totalVotes] = await Promise.all([
+    getFeaturedDancer(),
+    getCurrentFaceVoteTotal(),
+  ]);
 
   if (!featured) return null;
+
+  const now = Date.now();
+  const votingOpen = Boolean(
+    settings.is_voting_open &&
+    (!settings.voting_starts_at || new Date(settings.voting_starts_at).getTime() <= now) &&
+    (!settings.voting_ends_at || new Date(settings.voting_ends_at).getTime() > now),
+  );
 
   return (
     <section className="face-section">
@@ -25,7 +35,8 @@ export async function FaceOfWeek() {
           <p className="muted">{featured.role}</p>
 
           <div className="vote-count">
-            <b>{settings.vote_count.toLocaleString()}</b>
+            <small>{settings.week_label}</small>
+            <b>{totalVotes.toLocaleString()}</b>
             <span>{settings.vote_label}</span>
           </div>
 
@@ -50,8 +61,12 @@ export async function FaceOfWeek() {
 
         <div className="next-vote">
           <Vote size={22} />
-          <b>Vote next week&apos;s face</b>
-          <span>Voting opens every Monday</span>
+          <b>{votingOpen ? settings.voting_eyebrow : "VOTING CLOSED"}</b>
+          <span>
+            {votingOpen
+              ? settings.voting_open_message
+              : settings.voting_closed_message}
+          </span>
           <Link href="/face-of-the-week">See how it works →</Link>
         </div>
       </div>
