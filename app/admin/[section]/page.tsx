@@ -7,6 +7,7 @@ import { Search, Plus, MoreHorizontal, CheckCircle2 } from "lucide-react";
 import { CrewManager } from "@/components/admin/CrewManager";
 import { FaceVotingManager } from "@/components/admin/FaceVotingManager";
 import { CommunityManager } from "@/components/admin/CommunityManager";
+import { BookingEnquiriesManager } from "@/components/admin/BookingEnquiriesManager";
 
 const content: Record<string, { title: string; desc: string; rows: string[] }> =
   {
@@ -69,6 +70,12 @@ const content: Record<string, { title: string; desc: string; rows: string[] }> =
       ],
     },
 
+    "booking-enquiries": {
+      title: "Booking Enquiries",
+      desc: "Review and manage event booking requests submitted through the website.",
+      rows: [],
+    },
+
     media: {
       title: "Media library",
       desc: "Organise approved images, clips, posters and thumbnails.",
@@ -103,6 +110,8 @@ export default function AdminSection() {
   if (section === "voting") return <FaceVotingManager />;
 
   if (section === "community") return <CommunityManager />;
+
+  if (section === "booking-enquiries") return <BookingEnquiriesManager />;
 
   return (
     <div className="admin-content">

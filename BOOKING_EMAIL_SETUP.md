@@ -1,36 +1,55 @@
-# Kimnation booking email setup
+# Kimnation booking and Admin Studio update
 
-## Files in this update
+## Included changes
 
-- `components/sections/CrewPage.tsx` — sends the booking form to the API and displays submission status.
-- `app/api/booking-enquiries/route.ts` — validates the enquiry, saves it to Supabase, then sends a notification through Resend.
-- `.env.example` — documents the required environment variables.
+- `components/admin/BookingEnquiriesManager.tsx` — live booking enquiry list, search, status updates, email reply shortcut and deletion.
+- `components/admin/AdminOverview.tsx` — live Supabase counts and recent booking/community activity; retains the signed-in administrator greeting.
+- `components/admin/AdminShell.tsx` — adds Booking Enquiries to the Admin Studio sidebar.
+- `app/admin/[section]/page.tsx` — routes `/admin/booking-enquiries` to the manager.
+- `app/api/booking-enquiries/route.ts` — saves with the server-only Supabase secret key and logs detailed Resend failures without exposing provider errors to website visitors.
+- `supabase/migrations/0013_booking_admin_permissions.sql` — grants the required database table privileges while leaving existing RLS staff policies in place.
+
+## Apply the database migration
+
+In Supabase → SQL Editor, run the contents of:
+
+`supabase/migrations/0013_booking_admin_permissions.sql`
+
+The migration grants authenticated users the SQL privileges needed by the dashboard and enquiry manager. Existing Row Level Security policies still decide which staff users can view or manage records. The `service_role` receives only the insert/select table privileges used by the public booking API.
 
 ## Environment variables
 
-Add these to your local `.env.local` and to Vercel → Project → Settings → Environment Variables:
+In Vercel → Project → Settings → Environment Variables, confirm these are configured:
 
 ```env
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_publishable_or_anon_key
+SUPABASE_SERVICE_ROLE_KEY=your_supabase_secret_key
 RESEND_API_KEY=your_resend_api_key
-RESEND_FROM_EMAIL=Kimnation <onboarding@resend.dev>
+RESEND_FROM_EMAIL=your_resend_verified_sender
 ```
 
-The Resend testing sender can only deliver to the email address associated with the Resend account. The notification recipient in the API is currently `Llwydkim@gmail.com`. Since that is now the Resend account email, it can be used for testing with `onboarding@resend.dev`. Once a custom domain is purchased and verified, change `RESEND_FROM_EMAIL` to an address on that verified domain.
+`SUPABASE_SERVICE_ROLE_KEY` is server-only. Never use a `NEXT_PUBLIC_` prefix for it and never commit it to source control.
 
-## Supabase
+`RESEND_FROM_EMAIL` must be a sender Resend allows for the account. The fallback `Kimnation <onboarding@resend.dev>` is Resend's testing sender; it is not a custom Kimnation address. With that testing sender, Resend restricts delivery to the email address associated with the Resend account. Once a domain is purchased and verified in Resend, set this variable to an address on that verified domain.
 
-The existing `booking_enquiries` table and its public insert policy from migrations `0001_initial_schema.sql` and `0002_security_and_media.sql` are reused. No new migration is required for this implementation.
+## Email troubleshooting
 
-The API saves the enquiry before attempting email delivery. If Resend is unavailable or rejects the email, the enquiry remains saved in Supabase and the form tells the visitor that the team can still access it in Admin Studio.
+A booking is saved before the API attempts to send email. Therefore an email failure does not discard the enquiry.
 
-## Run and deploy
+After a test submission, open Vercel → Logs → Runtime Logs and search for:
 
-1. Copy the files into the exact paths shown above, preserving the project structure.
-2. Ensure the environment variables are set locally and in Vercel.
-3. Restart the local Next.js server after changing `.env.local` (`npm run dev`).
-4. Deploy to Vercel after setting the production environment variables.
-5. Submit a test enquiry and confirm it appears in Admin Studio and an email arrives at `Llwydkim@gmail.com`.
+- `RESEND_BOOKING_NOTIFICATION_FAILED` — includes Resend's HTTP status and response body.
+- `RESEND_BOOKING_NOTIFICATION_REQUEST_FAILED` — a request/network error.
+- `RESEND_BOOKING_NOTIFICATION_SENT` — Resend accepted the notification request.
+- `RESEND_API_KEY is not configured` — the production environment variable is missing.
 
-Do not commit `.env.local` or place API keys in client-side code.
+A successful Resend API response means Resend accepted the email; it does not independently guarantee inbox delivery.
+
+## Deploy
+
+1. Copy the modified/new files to their matching paths.
+2. Run the SQL migration in the existing Supabase project.
+3. Confirm the environment variables in Vercel Production.
+4. Commit and push the changes; Vercel will deploy from `main`.
+5. Test a booking submission, confirm it appears under Admin Studio → Booking Enquiries, update its status, and inspect the Resend runtime log.

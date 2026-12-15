@@ -2963,3 +2963,147 @@ footer.footer .footer-brand .footer-socials svg {
   height: 21px !important;
   flex-shrink: 0 !important;
 }
+
+
+
+/* Booking Enquiries admin */
+.booking-admin .booking-summary { margin-bottom: 24px; }
+.booking-tools { align-items: center; }
+.booking-tools select,
+.booking-actions select {
+  min-height: 42px;
+  border: 1px solid #353535;
+  border-radius: 10px;
+  background: #111;
+  color: #eee;
+  padding: 0 12px;
+  font: inherit;
+}
+.booking-empty {
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  color: #999;
+  text-align: center;
+}
+.booking-empty b { color: #f5f5f5; }
+.booking-empty span { font-size: 13px; }
+.booking-list { display: grid; gap: 12px; }
+.booking-card { padding: 0; overflow: hidden; }
+.booking-card.is-selected { border-color: rgba(198,255,0,.45); }
+.booking-card-main {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.booking-card-title { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.booking-card-title b { color: #f5f5f5; font-size: 15px; }
+.booking-card-title small { color: #929292; font-size: 12px; }
+.booking-status {
+  border: 1px solid #414141;
+  border-radius: 999px;
+  padding: 6px 10px;
+  color: #c6ff00;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+.booking-status.status-confirmed,
+.booking-status.status-completed { color: #54df91; }
+.booking-status.status-cancelled { color: #ff8585; }
+.booking-chevron { color: #888; transition: transform .2s ease; }
+.booking-chevron.open { transform: rotate(180deg); }
+.booking-detail { padding: 0 20px 20px; border-top: 1px solid #292929; }
+.booking-detail-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 16px 0;
+}
+.booking-detail-grid p {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #aaa;
+  font-size: 13px;
+}
+.booking-detail-grid a { color: #c6ff00; text-decoration: none; }
+.booking-message { padding: 14px 16px; border-radius: 12px; background: #101010; }
+.booking-message p { margin: 8px 0 0; color: #ddd; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.booking-actions {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+.booking-actions label { display: grid; gap: 6px; color: #999; font-size: 11px; }
+.booking-actions select { min-width: 150px; }
+.booking-contact,
+.booking-delete {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid #3b3b3b;
+  border-radius: 10px;
+  background: #181818;
+  color: #eee;
+  text-decoration: none;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.booking-delete { color: #ff9999; }
+.booking-contact:hover { border-color: #c6ff00; }
+.booking-delete:hover { border-color: #ff7777; }
+.booking-actions button:disabled { opacity: .5; cursor: wait; }
+.dashboard-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 90px;
+  color: #999;
+  font-size: 13px;
+}
+.admin-dashboard-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #777;
+  font-size: 11px;
+  margin-top: 18px;
+}
+.admin-dashboard-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #383838;
+  border-radius: 9px;
+  background: #171717;
+  color: #ddd;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+.admin-dashboard-footer button:disabled { opacity: .6; cursor: wait; }
+@media (max-width: 640px) {
+  .booking-card-main { padding: 15px; gap: 9px; }
+  .booking-card-title small { line-height: 1.5; }
+  .booking-actions { align-items: stretch; }
+  .booking-actions label { width: 100%; }
+  .booking-actions select { width: 100%; }
+  .admin-dashboard-footer { align-items: flex-start; flex-direction: column; }
+}

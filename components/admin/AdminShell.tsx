@@ -14,6 +14,7 @@ import {
   CalendarDays,
   Image,
   Settings,
+  ClipboardList,
   ArrowLeft,
   LogOut,
   Loader2,
@@ -31,6 +32,7 @@ const items = [
   ["Voting", "/admin/voting", Vote],
   ["Charts & Moves", "/admin/charts", Music2],
   ["Events & Tours", "/admin/events", CalendarDays],
+  ["Booking Enquiries", "/admin/booking-enquiries", ClipboardList],
   ["Media library", "/admin/media", Image],
   ["Settings & branding", "/admin/settings", Settings],
 ] as const;

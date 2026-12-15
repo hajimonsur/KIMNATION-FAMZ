@@ -5,17 +5,6 @@ export const runtime = "nodejs";
 
 const NOTIFICATION_EMAIL = "Llwydkim@gmail.com";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-
-// Dedicated server-only client for booking submissions.
-const supabase = createClient(supabaseUrl, serviceRoleKey, {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false,
-  },
-});
-
 function cleanText(value: unknown, maxLength: number) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
@@ -31,8 +20,11 @@ function escapeHtml(value: string) {
 
 export async function POST(request: Request) {
   try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
     if (!supabaseUrl || !serviceRoleKey) {
-      console.error("Missing Supabase server environment variables.");
+      console.error("Booking API configuration error: missing Supabase URL or SUPABASE_SERVICE_ROLE_KEY.");
       return NextResponse.json(
         { error: "Booking service is not configured." },
         { status: 500 },
@@ -40,7 +32,6 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-
     const contact_name = cleanText(body?.contact_name, 120);
     const email = cleanText(body?.email, 254).toLowerCase();
     const phone = cleanText(body?.phone, 40);
@@ -61,7 +52,13 @@ export async function POST(request: Request) {
       );
     }
 
-    // Save enquiry using the server-only service-role client.
+    const supabase = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+
     const { data: enquiry, error: insertError } = await supabase
       .from("booking_enquiries")
       .insert({
@@ -83,14 +80,13 @@ export async function POST(request: Request) {
       );
     }
 
-    // Send notification after successful database insertion.
     const apiKey = process.env.RESEND_API_KEY;
-    const from =
-      process.env.RESEND_FROM_EMAIL || "Kimnation <onboarding@resend.dev>";
-
+    const from = process.env.RESEND_FROM_EMAIL || "Kimnation <onboarding@resend.dev>";
     let emailSent = false;
 
-    if (apiKey) {
+    if (!apiKey) {
+      console.error("Booking enquiry saved, but email notification was skipped: RESEND_API_KEY is not configured.");
+    } else {
       const emailHtml = `
         <h2>New Kimnation booking enquiry</h2>
         <p><strong>Name:</strong> ${escapeHtml(contact_name)}</p>
@@ -121,19 +117,21 @@ export async function POST(request: Request) {
         });
 
         if (!resendResponse.ok) {
-          console.error(
-            "Resend email failed:",
-            resendResponse.status,
-            await resendResponse.text(),
-          );
+          const errorBody = await resendResponse.text();
+          console.error("RESEND_BOOKING_NOTIFICATION_FAILED", {
+            status: resendResponse.status,
+            response: errorBody,
+            senderConfigured: Boolean(process.env.RESEND_FROM_EMAIL),
+          });
         } else {
           emailSent = true;
+          console.info("RESEND_BOOKING_NOTIFICATION_SENT", {
+            enquiryId: enquiry.id,
+          });
         }
       } catch (emailError) {
-        console.error("Resend request failed:", emailError);
+        console.error("RESEND_BOOKING_NOTIFICATION_REQUEST_FAILED", emailError);
       }
-    } else {
-      console.error("RESEND_API_KEY is not configured.");
     }
 
     return NextResponse.json({
@@ -143,7 +141,6 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("Booking enquiry API error:", error);
-
     return NextResponse.json(
       { error: "Unable to process the booking enquiry. Please try again." },
       { status: 500 },
