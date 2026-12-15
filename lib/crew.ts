@@ -40,7 +40,7 @@ export const DEFAULT_FACE_SETTINGS: FaceSettings = {
   featured_member_id: null,
   week_label: "WEEK 48 WINNER",
   winner_badge: "🏆 WEEK 48 WINNER",
-  vote_count: 1420,
+  vote_count: 0,
   vote_label: "VOTES RECEIVED",
   spotlight_label: "FAMZ SPOTLIGHT",
   caption_label: "THIS WEEK'S FACE",
