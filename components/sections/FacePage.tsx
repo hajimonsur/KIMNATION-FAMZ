@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Vote, CheckCircle2 } from "lucide-react";
 import { PageIntro } from "@/components/ui/PageIntro";
+import { FaceWeekHistory } from "@/components/sections/FaceWeekHistory";
 import { createClient } from "@/lib/supabase/client";
 import type { CrewMember, FaceSettings } from "@/lib/crew";
 
@@ -291,6 +292,8 @@ export function FacePage() {
           </small>
         </div>
       </section>
+
+      <FaceWeekHistory />
     </>
   );
 }

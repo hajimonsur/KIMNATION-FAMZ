@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Save, Trophy } from "lucide-react";
+import { Archive, Loader2, Save, Trophy } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { CrewMember, FaceSettings } from "@/lib/crew";
 
@@ -50,12 +50,15 @@ export function FaceVotingManager() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [archiveWinnerId, setArchiveWinnerId] = useState("");
+  const [archiving, setArchiving] = useState(false);
+  const [history, setHistory] = useState<Array<{ id: string; week_start: string; winner_name: string; winner_image_url: string; total_votes: number; archived_at: string }>>([]);
 
   useEffect(() => {
     async function load() {
       setLoading(true);
 
-      const [crewResult, settingsResult, nomineesResult] = await Promise.all([
+      const [crewResult, settingsResult, nomineesResult, historyResult] = await Promise.all([
         supabase
           .from("crew_members")
           .select("*")
@@ -66,6 +69,10 @@ export function FaceVotingManager() {
           .from("face_of_week_nominees")
           .select("member_id")
           .eq("is_active", true),
+        supabase
+          .from("face_of_week_history")
+          .select("id,week_start,winner_name,winner_image_url,total_votes,archived_at")
+          .order("week_start", { ascending: false }),
       ]);
 
       if (crewResult.error) setError(crewResult.error.message);
@@ -80,6 +87,9 @@ export function FaceVotingManager() {
       else {
         setNomineeIds((nomineesResult.data ?? []).map((row) => row.member_id));
       }
+
+      if (historyResult.error) setError(historyResult.error.message);
+      else setHistory((historyResult.data ?? []) as typeof history);
 
       setLoading(false);
     }
@@ -167,6 +177,44 @@ export function FaceVotingManager() {
   const featured = members.find(
     (member) => member.id === settings.featured_member_id,
   );
+
+  async function archiveWeek() {
+    if (!archiveWinnerId) {
+      setError("Select the winner before archiving this week.");
+      return;
+    }
+
+    setArchiving(true);
+    setError("");
+    setNotice("");
+    try {
+      const { data, error: archiveError } = await supabase.rpc(
+        "archive_face_of_week",
+        { p_winner_id: archiveWinnerId },
+      );
+      if (archiveError) throw archiveError;
+      if (!data?.success) throw new Error(data?.message || "Could not archive this week.");
+
+      const { data: refreshed, error: refreshError } = await supabase
+        .from("face_of_week_history")
+        .select("id,week_start,winner_name,winner_image_url,total_votes,archived_at")
+        .order("week_start", { ascending: false });
+      if (refreshError) throw refreshError;
+      setHistory((refreshed ?? []) as typeof history);
+      setSettings((current) => current ? {
+        ...current,
+        featured_member_id: archiveWinnerId,
+        week_label: `${new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase()} WINNER`,
+      } : current);
+      setNomineeIds((current) => current.filter((id) => id !== archiveWinnerId));
+      setArchiveWinnerId("");
+      setNotice("This week's winner and final results have been archived.");
+    } catch (archiveError) {
+      setError(archiveError instanceof Error ? archiveError.message : "Could not archive this week.");
+    } finally {
+      setArchiving(false);
+    }
+  }
 
   return (
     <div className="admin-content">
@@ -426,6 +474,47 @@ export function FaceVotingManager() {
                   </label>
                 ))}
             </div>
+          </section>
+
+          <section className="homepage-editor-card">
+            <div className="homepage-editor-card-heading">
+              <div>
+                <h2>Close the week and archive the winner</h2>
+                <p>After voting has closed, select the official winner. The system saves a permanent snapshot of the winner, nominees and final vote totals.</p>
+              </div>
+            </div>
+            <label className="homepage-editor-field">
+              <span>Official winner</span>
+              <select value={archiveWinnerId} onChange={(event) => setArchiveWinnerId(event.target.value)}>
+                <option value="">Select winner to archive</option>
+                {members.filter((member) => nomineeIds.includes(member.id)).map((member) => (
+                  <option key={member.id} value={member.id}>{member.name} — {member.chapter}</option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="primary-cta" onClick={archiveWeek} disabled={archiving || !archiveWinnerId}>
+              {archiving ? <Loader2 size={16} className="spin" /> : <Archive size={16} />}
+              Archive completed week
+            </button>
+          </section>
+
+          <section className="homepage-editor-card">
+            <div className="homepage-editor-card-heading">
+              <div>
+                <h2>Winner history</h2>
+                <p>Previously archived Face of the Week winners.</p>
+              </div>
+            </div>
+            {history.length === 0 ? <p className="admin-disclaimer">No completed weeks have been archived yet.</p> : (
+              <div className="homepage-section-manager">
+                {history.map((item) => (
+                  <div key={item.id} className="homepage-section-toggle" style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                    <img src={item.winner_image_url} alt={item.winner_name} style={{ width: 54, height: 54, objectFit: "cover", borderRadius: 10 }} />
+                    <span><strong>{item.winner_name}</strong><br />Week of {new Date(`${item.week_start}T00:00:00`).toLocaleDateString("en-GB")} · {Number(item.total_votes).toLocaleString()} votes</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <div className="homepage-editor-actions">
