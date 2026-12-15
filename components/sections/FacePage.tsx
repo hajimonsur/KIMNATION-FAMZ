@@ -284,8 +284,6 @@ export function FacePage() {
           )}
 
           <small className="muted">
-            One vote per device each voting week. Votes are checked and recorded
-            in Supabase, not just in this browser.
             {settings.voting_ends_at
               ? ` Voting closes ${new Date(settings.voting_ends_at).toLocaleString()}.`
               : ""}
