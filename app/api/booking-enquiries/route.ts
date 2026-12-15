@@ -1,9 +1,20 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
 
 const NOTIFICATION_EMAIL = "Llwydkim@gmail.com";
+
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+
+// Dedicated server-only client for booking submissions.
+const supabase = createClient(supabaseUrl, serviceRoleKey, {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false,
+  },
+});
 
 function cleanText(value: unknown, maxLength: number) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
@@ -20,7 +31,16 @@ function escapeHtml(value: string) {
 
 export async function POST(request: Request) {
   try {
+    if (!supabaseUrl || !serviceRoleKey) {
+      console.error("Missing Supabase server environment variables.");
+      return NextResponse.json(
+        { error: "Booking service is not configured." },
+        { status: 500 },
+      );
+    }
+
     const body = await request.json();
+
     const contact_name = cleanText(body?.contact_name, 120);
     const email = cleanText(body?.email, 254).toLowerCase();
     const phone = cleanText(body?.phone, 40);
@@ -35,10 +55,13 @@ export async function POST(request: Request) {
     }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Enter a valid email address." },
+        { status: 400 },
+      );
     }
 
-    const supabase = await createClient();
+    // Save enquiry using the server-only service-role client.
     const { data: enquiry, error: insertError } = await supabase
       .from("booking_enquiries")
       .insert({
@@ -53,15 +76,18 @@ export async function POST(request: Request) {
       .single();
 
     if (insertError || !enquiry) {
-      console.error("Booking enquiry save failed:", insertError?.message);
+      console.error("Booking enquiry save failed:", insertError);
       return NextResponse.json(
         { error: "We couldn't save your enquiry. Please try again shortly." },
         { status: 500 },
       );
     }
 
+    // Send notification after successful database insertion.
     const apiKey = process.env.RESEND_API_KEY;
-    const from = process.env.RESEND_FROM_EMAIL || "Kimnation <onboarding@resend.dev>";
+    const from =
+      process.env.RESEND_FROM_EMAIL || "Kimnation <onboarding@resend.dev>";
+
     let emailSent = false;
 
     if (apiKey) {
@@ -72,9 +98,9 @@ export async function POST(request: Request) {
         <p><strong>Phone:</strong> ${escapeHtml(phone || "Not provided")}</p>
         <p><strong>Event type:</strong> ${escapeHtml(event_type)}</p>
         <p><strong>Details:</strong></p>
-        <p>${escapeHtml(message).replaceAll("\\n", "<br />")}</p>
+        <p>${escapeHtml(message).replaceAll("\n", "<br />")}</p>
         <hr />
-        <p>Enquiry reference: ${escapeHtml(enquiry.id)}</p>
+        <p>Enquiry reference: ${escapeHtml(String(enquiry.id))}</p>
       `;
 
       try {
@@ -95,8 +121,11 @@ export async function POST(request: Request) {
         });
 
         if (!resendResponse.ok) {
-          const errorBody = await resendResponse.text();
-          console.error("Resend email failed:", resendResponse.status, errorBody);
+          console.error(
+            "Resend email failed:",
+            resendResponse.status,
+            await resendResponse.text(),
+          );
         } else {
           emailSent = true;
         }
@@ -107,9 +136,14 @@ export async function POST(request: Request) {
       console.error("RESEND_API_KEY is not configured.");
     }
 
-    return NextResponse.json({ success: true, emailSent, enquiryId: enquiry.id });
+    return NextResponse.json({
+      success: true,
+      emailSent,
+      enquiryId: enquiry.id,
+    });
   } catch (error) {
     console.error("Booking enquiry API error:", error);
+
     return NextResponse.json(
       { error: "Unable to process the booking enquiry. Please try again." },
       { status: 500 },
