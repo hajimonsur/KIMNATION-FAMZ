@@ -187,7 +187,9 @@ function belongsToChapter(chapter: string, filter: ChapterFilter) {
 }
 
 export function CrewPage() {
-  const [sent, setSent] = useState(false);
+  const [bookingStatus, setBookingStatus] = useState("");
+  const [bookingError, setBookingError] = useState("");
+  const [bookingSending, setBookingSending] = useState(false);
   const [members, setMembers] = useState<CrewMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -414,18 +416,58 @@ export function CrewPage() {
           </div>
 
           <form
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault();
-              setSent(true);
+              if (bookingSending) return;
+
+              const form = event.currentTarget;
+              const formData = new FormData(form);
+              setBookingSending(true);
+              setBookingStatus("");
+              setBookingError("");
+
+              try {
+                const response = await fetch("/api/booking-enquiries", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    contact_name: formData.get("contact_name"),
+                    email: formData.get("email"),
+                    phone: formData.get("phone"),
+                    event_type: formData.get("event_type"),
+                    message: formData.get("message"),
+                  }),
+                });
+
+                const result = await response.json();
+                if (!response.ok) {
+                  throw new Error(result.error || "Unable to submit your enquiry.");
+                }
+
+                form.reset();
+                setBookingStatus(
+                  result.emailSent
+                    ? "Your booking enquiry has been received. The team will contact you soon."
+                    : "Your enquiry has been saved. Email notification could not be sent, but the team can still view it in Admin Studio.",
+                );
+              } catch (error) {
+                setBookingError(
+                  error instanceof Error
+                    ? error.message
+                    : "Something went wrong. Please try again.",
+                );
+              } finally {
+                setBookingSending(false);
+              }
             }}
           >
-            <input required placeholder="Your name" />
+            <input name="contact_name" required maxLength={120} placeholder="Your name" />
 
-            <input required type="email" placeholder="Email address" />
+            <input name="email" required type="email" maxLength={254} placeholder="Email address" />
 
-            <input placeholder="Phone / WhatsApp" />
+            <input name="phone" maxLength={40} placeholder="Phone / WhatsApp" />
 
-            <select defaultValue="" required>
+            <select name="event_type" defaultValue="" required>
               <option value="" disabled>
                 Event type
               </option>
@@ -436,19 +478,26 @@ export function CrewPage() {
             </select>
 
             <textarea
+              name="message"
               required
+              maxLength={5000}
               placeholder="Event date, location and what you have in mind"
             />
 
-            <button className="book-btn" type="submit">
-              Send booking enquiry
-              <ArrowUpRight size={16} />
+            <button className="book-btn" type="submit" disabled={bookingSending}>
+              {bookingSending ? "Sending enquiry..." : "Send booking enquiry"}
+              {bookingSending ? <Loader2 size={16} className="spin" /> : <ArrowUpRight size={16} />}
             </button>
 
-            {sent && (
-              <span className="success-note">
+            {bookingStatus && (
+              <span className="success-note" role="status">
                 <CheckCircle2 size={16} />
-                Demo enquiry received. No data has been sent to a server.
+                {bookingStatus}
+              </span>
+            )}
+            {bookingError && (
+              <span className="success-note" role="alert">
+                {bookingError}
               </span>
             )}
           </form>
